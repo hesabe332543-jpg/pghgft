@@ -770,6 +770,7 @@ public final class MainActivity extends Activity {
         parserExecutor.execute(() -> {
             try {
                 ScoreParser.Score score = ScoreParser.parse(raw);
+                SampleWavBank.preload(score.events, AudioEngine.SAMPLE_RATE);
                 runOnUiThread(() -> {
                     currentScoreTitle = score.title;
                     if (status != null) status.setText("الكود سليم ✓ · " + score.events.size() + " نغمة · " +
@@ -797,6 +798,7 @@ public final class MainActivity extends Activity {
         parserExecutor.execute(() -> {
             try {
                 ScoreParser.Score parsed = ScoreParser.parse(raw);
+                SampleWavBank.preload(parsed.events, AudioEngine.SAMPLE_RATE);
                 prefs.edit().putString("last_score", raw).apply();
                 runOnUiThread(() -> {
                     currentScoreTitle = parsed.title.isEmpty() ? fallbackName : parsed.title;

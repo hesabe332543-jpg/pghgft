@@ -5,6 +5,7 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Arrays;
 
 /**
  * Sample-clock based polyphonic synthesizer.
@@ -28,6 +29,7 @@ public final class AudioEngine {
     private volatile long renderedFrames = 0;
     private volatile AudioTrack track;
     private volatile Thread worker;
+    private volatile Mixer activeMixer;
     private Listener listener;
 
     public synchronized void setListener(Listener listener) { this.listener = listener; }
@@ -37,6 +39,14 @@ public final class AudioEngine {
     public float getEnergy() { return masterEnergy; }
     public long getPositionMillis() { return renderedFrames * 1000L / SAMPLE_RATE; }
     public boolean isPlaying() { return running.get() && !paused; }
+    public boolean requestCue(String name) {
+        Mixer mixer = activeMixer;
+        return mixer != null && mixer.requestCue(name);
+    }
+    public boolean toggleLoopBars(int bars) {
+        Mixer mixer = activeMixer;
+        return mixer != null && mixer.toggleLoopBars(bars);
+    }
 
     public synchronized void play(ScoreParser.Score score) {
         stop();
@@ -112,6 +122,7 @@ public final class AudioEngine {
         try {
             // Build and preload the mixer on the audio worker, never on the UI thread.
             Mixer mixer = new Mixer(score, SAMPLE_RATE);
+            activeMixer = mixer;
             local.play();
             while (running.get()) {
                 if (paused) {
@@ -161,6 +172,7 @@ public final class AudioEngine {
             try { local.stop(); } catch (Exception ignored) {}
             try { local.release(); } catch (Exception ignored) {}
             if (track == local) track = null;
+            activeMixer = null;
             if (worker == Thread.currentThread()) worker = null;
             Listener callback = listener;
             if (completedNaturally && callback != null) callback.onFinished();
@@ -195,10 +207,20 @@ public final class AudioEngine {
         private final int fxDelayRight;
         private int fxCursor = 0;
         private long fxTailFrames = 0;
+        private final long framesPerBar;
+        private final java.util.Map<String, Long> cueFrames = new java.util.HashMap<>();
+        private volatile long pendingCueTargetFrame = -1;
+        private volatile long pendingCueApplyFrame = -1;
+        private volatile boolean loopEnabled = false;
+        private long loopStartFrame = -1;
+        private long loopEndFrame = -1;
 
         Mixer(ScoreParser.Score score, int sampleRate) {
             this.score = score;
             this.sampleRate = sampleRate;
+            this.framesPerBar = Math.max(1L, Math.round((60.0 / score.bpm) * score.beatsPerBar * sampleRate));
+            for (java.util.Map.Entry<String, Double> cue : score.cuePoints.entrySet())
+                cueFrames.put(cue.getKey(), Math.max(0L, Math.round(cue.getValue() * 60.0 / score.bpm * sampleRate)));
             this.duckReleaseCoefficient = score.sidechainEnabled
                 ? 1.0 - Math.exp(-1.0 / (Math.max(1, score.sidechainReleaseMs) * sampleRate / 1000.0))
                 : 1.0;
@@ -219,6 +241,48 @@ public final class AudioEngine {
         long getFramePosition() { return framePosition; }
         int getStolenVoiceCount() { return stolenVoiceCount; }
 
+        boolean requestCue(String name) {
+            Long target = cueFrames.get(name);
+            if (target == null) return false;
+            pendingCueTargetFrame = target;
+            pendingCueApplyFrame = ((framePosition / framesPerBar) + 1L) * framesPerBar;
+            return true;
+        }
+
+        boolean toggleLoopBars(int bars) {
+            if (loopEnabled) { loopEnabled = false; return false; }
+            if (bars < 1 || bars > 16) return false;
+            long start = ((framePosition / framesPerBar) + 1L) * framesPerBar;
+            long end = start + framesPerBar * bars;
+            long durationFrames = Math.round(score.durationSeconds * sampleRate);
+            if (end > durationFrames) end = durationFrames;
+            if (end - start < framesPerBar) return false;
+            loopStartFrame = start;
+            loopEndFrame = end;
+            loopEnabled = true;
+            return true;
+        }
+
+        private int firstEventAtOrAfter(long frame) {
+            int low = 0, high = eventStartFrames.length;
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (eventStartFrames[mid] < frame) low = mid + 1; else high = mid;
+            }
+            return low;
+        }
+
+        private void jumpToFrame(long frame) {
+            framePosition = Math.max(0L, frame);
+            eventCursor = firstEventAtOrAfter(framePosition);
+            for (Voice voice : voices) voice.active = false;
+            Arrays.fill(fxLeft, 0f);
+            Arrays.fill(fxRight, 0f);
+            fxCursor = 0;
+            fxTailFrames = 0;
+            duckGain = 1.0;
+        }
+
         boolean isFinished() {
             if (eventCursor < score.events.size()) return false;
             for (Voice voice : voices) if (voice.active) return false;
@@ -234,6 +298,13 @@ public final class AudioEngine {
             int outFrame = 0;
 
             while (outFrame < frames) {
+                if (loopEnabled && framePosition >= loopEndFrame) jumpToFrame(loopStartFrame);
+                if (pendingCueTargetFrame >= 0 && framePosition >= pendingCueApplyFrame) {
+                    long target = pendingCueTargetFrame;
+                    pendingCueTargetFrame = -1;
+                    pendingCueApplyFrame = -1;
+                    jumpToFrame(target);
+                }
                 // One scheduling pass per event boundary, not once per sample.
                 while (eventCursor < score.events.size() &&
                        eventStartFrames[eventCursor] <= framePosition) {
@@ -247,6 +318,10 @@ public final class AudioEngine {
                     if (untilNextEvent > 0)
                         segmentFrames = (int)Math.min(segmentFrames, untilNextEvent);
                 }
+                if (pendingCueTargetFrame >= 0 && pendingCueApplyFrame > framePosition)
+                    segmentFrames = (int)Math.min(segmentFrames, pendingCueApplyFrame - framePosition);
+                if (loopEnabled && loopEndFrame > framePosition)
+                    segmentFrames = (int)Math.min(segmentFrames, loopEndFrame - framePosition);
                 if (segmentFrames <= 0) continue;
 
                 int segmentEnd = outFrame + segmentFrames;
@@ -354,6 +429,8 @@ public final class AudioEngine {
         int family;
         boolean isBass;
         boolean energyResponse;
+        ScoreParser.AutomationCurve volumeAutomation;
+        ScoreParser.AutomationCurve cutoffAutomation;
         float reverbSend;
         float delaySend;
         double glideFromHz;
@@ -380,6 +457,8 @@ public final class AudioEngine {
             this.family = InstrumentCatalog.family(event.instrument);
             this.isBass = event.bass;
             this.energyResponse = event.energyResponse;
+            this.volumeAutomation = event.volumeAutomation;
+            this.cutoffAutomation = event.cutoffAutomation;
             this.reverbSend = (event.kick || event.bass) ? 0f : event.reverbSend;
             this.delaySend = (event.kick || event.bass) ? 0f : event.delaySend;
             this.glideFromHz = event.glideFromHz;
@@ -419,7 +498,7 @@ public final class AudioEngine {
                 double release = Math.min(1.0, remaining / .009);
                 age++;
                 if (age >= totalFrames) active = false;
-                return (float)(value * release * event.volume * .42);
+                return (float)(value * release * event.volume * .42 * automationVolume(sampleRate));
             }
 
             double seconds = age / (double)sampleRate;
@@ -482,7 +561,13 @@ public final class AudioEngine {
             value = applyFilter((float)value, sampleRate);
             age++;
             if (age >= totalFrames) active = false;
-            return (float)(value * envelope * event.volume * .42);
+            return (float)(value * envelope * event.volume * .42 * automationVolume(sampleRate));
+        }
+
+        private double automationVolume(int sampleRate) {
+            if (volumeAutomation == null) return 1.0;
+            double time = event.startSeconds + age / (double)sampleRate;
+            return Math.max(0.0, Math.min(1.0, volumeAutomation.valueAt(time, 1f)));
         }
 
         private float applyFilter(float input, int sampleRate) {
@@ -493,6 +578,10 @@ public final class AudioEngine {
                     (time - filterStartSeconds) / (filterEndSeconds - filterStartSeconds)))
                 : 1.0;
             double alpha = filterStartAlpha + (filterEndAlpha - filterStartAlpha) * progress;
+            if (cutoffAutomation != null) {
+                double cutoff = cutoffAutomation.valueAt(time, 12000f);
+                alpha = 1.0 - Math.exp(-2.0 * Math.PI * cutoff / sampleRate);
+            }
             filterState += alpha * (input - filterState);
             return filterMode == 1 ? (float)filterState : (float)(input - filterState);
         }

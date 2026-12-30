@@ -36,6 +36,7 @@ public final class WavExporter {
                                        float masterEnergy, float transposeSemitones,
                                        ProgressListener progress) throws Exception {
         float transposeRatio = (float)Math.pow(2.0, Math.max(-24f, Math.min(24f, transposeSemitones)) / 12.0);
+        SampleWavBank.initialize(context);
         String name = safeName(requestedName);
         int sampleRate = EXPORT_SAMPLE_RATE;
         boolean hasEffects = false;

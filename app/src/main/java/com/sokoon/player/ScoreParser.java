@@ -475,6 +475,11 @@ public final class ScoreParser {
             if (config.filterEndSeconds <= config.filterStartSeconds)
                 throw new JSONException("filter.endBeat يجب أن يكون أكبر من startBeat.");
         }
+        if (config.cutoffAutomation != null && config.filterMode == 0) {
+            config.filterMode = 1;
+            config.filterFromHz = 12000f;
+            config.filterToHz = 12000f;
+        }
         return config;
     }
 

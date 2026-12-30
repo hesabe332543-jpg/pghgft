@@ -347,22 +347,16 @@ public final class MainActivity extends Activity {
                 while (it.hasNext()) cueNames.add(it.next());
             }
             ArrayList<String> names = new ArrayList<>(cueNames);
-            if (names.isEmpty()) {
-                toast("أضف arrangement أو cues إلى الكود أولًا.");
-                return;
-            }
-            String[] options = new String[names.size()];
-            for (int i = 0; i < names.size(); i++) options[i] = "انتقل إلى: " + names.get(i);
+            ArrayList<String> options = new ArrayList<>();
+            for (String name : names) options.add("انتقل إلى: " + name);
+            options.add("تبديل Loop المازورتين التاليتين");
             new AlertDialog.Builder(this)
-                .setTitle("نقاط الانتقال · Cue Points")
-                .setItems(options, (dialog, which) -> sendCue(names.get(which)))
+                .setTitle("Cue Points وLoop")
+                .setItems(options.toArray(new String[0]), (dialog, which) -> {
+                    if (which < names.size()) sendCue(names.get(which));
+                    else sendLoopBars(2);
+                })
                 .setNegativeButton("إغلاق", null)
-                .show();
-            new AlertDialog.Builder(this)
-                .setTitle("التكرار اللحظي")
-                .setMessage("يمكن تكرار المازورتين التاليتين ابتداءً من بداية المازورة القادمة، أو إيقاف التكرار الحالي.")
-                .setPositiveButton("تبديل Loop مازورتين", (d, w) -> sendLoopBars(2))
-                .setNegativeButton("لاحقًا", null)
                 .show();
         } catch (Exception e) {
             toast("تعذر قراءة نقاط الانتقال: " + e.getMessage());

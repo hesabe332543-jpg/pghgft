@@ -24,11 +24,13 @@ public final class SokoonPlaybackService extends Service {
     public static final String ACTION_ENERGY = "com.sokoon.player.ENERGY";
     public static final String ACTION_CUE = "com.sokoon.player.CUE";
     public static final String ACTION_LOOP_BARS = "com.sokoon.player.LOOP_BARS";
+    public static final String ACTION_TRANSPOSE = "com.sokoon.player.TRANSPOSE";
     public static final String EXTRA_SCORE = "score_json";
     public static final String EXTRA_VOLUME = "volume";
     public static final String EXTRA_ENERGY = "energy";
     public static final String EXTRA_CUE = "cue_name";
     public static final String EXTRA_LOOP_BARS = "loop_bars";
+    public static final String EXTRA_TRANSPOSE = "transpose_semitones";
 
     private static final String CHANNEL_ID = "sokoon_playback";
     private static final int NOTIFICATION_ID = 61;
@@ -57,6 +59,7 @@ public final class SokoonPlaybackService extends Service {
             String json = intent.getStringExtra(EXTRA_SCORE);
             float volume = intent.getFloatExtra(EXTRA_VOLUME, 0.78f);
             float energy = intent.getFloatExtra(EXTRA_ENERGY, 0.75f);
+            float transpose = intent.getFloatExtra(EXTRA_TRANSPOSE, 0f);
             long token = requestGeneration.incrementAndGet();
 
             scoreExecutor.execute(() -> {
@@ -67,6 +70,7 @@ public final class SokoonPlaybackService extends Service {
                         currentTitle = score.title;
                         engine.setVolume(volume);
                         engine.setEnergy(energy);
+                        engine.setLiveTranspose(transpose);
                         engine.play(score);
                     }
                     mainHandler.post(() -> {
@@ -115,6 +119,11 @@ public final class SokoonPlaybackService extends Service {
             int bars = intent.getIntExtra(EXTRA_LOOP_BARS, 2);
             boolean looping = engine.toggleLoopBars(bars);
             updateNotification(looping ? "تكرار " + bars + " مازورتين من الموضع التالي" : "تم إيقاف التكرار أو تعذر تفعيله");
+
+        } else if (ACTION_TRANSPOSE.equals(action)) {
+            float semitones = intent.getFloatExtra(EXTRA_TRANSPOSE, 0f);
+            engine.setLiveTranspose(semitones);
+            updateNotification("تحويل الطبقة: " + (semitones > 0 ? "+" : "") + Math.round(semitones) + " نصف نغمة");
         }
 
         return START_NOT_STICKY;

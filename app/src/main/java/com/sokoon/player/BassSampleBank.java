@@ -11,6 +11,11 @@ final class BassSampleBank {
     private static final ConcurrentHashMap<String, float[]> CACHE = new ConcurrentHashMap<>();
     private BassSampleBank() {}
 
+    static void preload(int sampleRate, boolean required) {
+        if (!required) return;
+        for (int variant = 0; variant < 3; variant++) get(sampleRate, variant);
+    }
+
     static float[] get(int sampleRate, int variant) {
         int v = ((variant % 3) + 3) % 3;
         String key = sampleRate + ":" + v;

@@ -24,6 +24,7 @@ public final class AudioEngine {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean paused = false;
     private volatile float masterVolume = 0.78f;
+    private volatile float masterEnergy = 0.75f;
     private volatile long renderedFrames = 0;
     private volatile AudioTrack track;
     private volatile Thread worker;
@@ -32,6 +33,8 @@ public final class AudioEngine {
     public synchronized void setListener(Listener listener) { this.listener = listener; }
     public void setVolume(float value) { masterVolume = Math.max(0f, Math.min(1f, value)); }
     public float getVolume() { return masterVolume; }
+    public void setEnergy(float value) { masterEnergy = Math.max(0f, Math.min(1f, value)); }
+    public float getEnergy() { return masterEnergy; }
     public long getPositionMillis() { return renderedFrames * 1000L / SAMPLE_RATE; }
     public boolean isPlaying() { return running.get() && !paused; }
 
@@ -116,7 +119,7 @@ public final class AudioEngine {
                     continue;
                 }
 
-                int frames = mixer.render(pcm, RENDER_BLOCK_FRAMES, masterVolume);
+                int frames = mixer.render(pcm, RENDER_BLOCK_FRAMES, masterVolume, masterEnergy);
                 if (frames <= 0) break;
 
                 // Keep a partially written block until it has been fully queued.
@@ -222,7 +225,7 @@ public final class AudioEngine {
             return fxTailFrames <= 0;
         }
 
-        int render(short[] output, int requestedFrames, float volume) {
+        int render(short[] output, int requestedFrames, float volume, float energy) {
             int frames = Math.max(0, Math.min(requestedFrames, output.length / 2));
             int outFrame = 0;
 
@@ -230,7 +233,7 @@ public final class AudioEngine {
                 // One scheduling pass per event boundary, not once per sample.
                 while (eventCursor < score.events.size() &&
                        eventStartFrames[eventCursor] <= framePosition) {
-                    startVoice(score.events.get(eventCursor));
+                    startVoice(score.events.get(eventCursor), energy);
                     eventCursor++;
                 }
 
@@ -252,6 +255,7 @@ public final class AudioEngine {
                         if (!voice.active) continue;
                         float sample = voice.nextSample(sampleRate);
                         double voiceGain = (score.sidechainEnabled && voice.isBass) ? duckGain : 1.0;
+                        if (voice.energyResponse) voiceGain *= 0.55 + 0.45 * energy;
                         double leftPan = voice.pan > 0 ? 1.0 - voice.pan : 1.0;
                         double rightPan = voice.pan < 0 ? 1.0 + voice.pan : 1.0;
                         left += sample * leftPan * voiceGain;
@@ -310,8 +314,8 @@ public final class AudioEngine {
             return value * (27.0 + square) / (27.0 + 9.0 * square);
         }
 
-        private void startVoice(ScoreParser.Event event) {
-            if (event.muted) return;
+        private void startVoice(ScoreParser.Event event, float energy) {
+            if (event.muted || event.energyMin > energy) return;
             if (score.sidechainEnabled && event.kick)
                 duckGain = Math.min(duckGain, score.sidechainBassGain);
             Voice selected = null;
@@ -345,6 +349,7 @@ public final class AudioEngine {
         long serial;
         int family;
         boolean isBass;
+        boolean energyResponse;
         float reverbSend;
         float delaySend;
         double glideFromHz;
@@ -370,6 +375,7 @@ public final class AudioEngine {
             this.serial = serial;
             this.family = InstrumentCatalog.family(event.instrument);
             this.isBass = event.bass;
+            this.energyResponse = event.energyResponse;
             this.reverbSend = (event.kick || event.bass) ? 0f : event.reverbSend;
             this.delaySend = (event.kick || event.bass) ? 0f : event.delaySend;
             this.glideFromHz = event.glideFromHz;
@@ -388,7 +394,7 @@ public final class AudioEngine {
             this.baseHz = event.frequency;
             this.randomState = ((long)(event.frequency * 997.0) ^ serial) + 0x1234abcdL;
             if (family >= 20) {
-                oneShot = DrumSampleBank.get(event.instrument, event.note, sampleRate);
+                oneShot = DrumSampleBank.get(event.instrument, event.note, sampleRate, (int)(serial % 3));
                 long noteFrames = Math.max(1L, (long)(event.durationSeconds * sampleRate));
                 totalFrames = Math.max(1L, Math.min(noteFrames, oneShot.length));
             } else {

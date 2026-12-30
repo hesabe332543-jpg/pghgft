@@ -22,9 +22,13 @@ public final class SokoonPlaybackService extends Service {
     public static final String ACTION_STOP = "com.sokoon.player.STOP";
     public static final String ACTION_VOLUME = "com.sokoon.player.VOLUME";
     public static final String ACTION_ENERGY = "com.sokoon.player.ENERGY";
+    public static final String ACTION_CUE = "com.sokoon.player.CUE";
+    public static final String ACTION_LOOP_BARS = "com.sokoon.player.LOOP_BARS";
     public static final String EXTRA_SCORE = "score_json";
     public static final String EXTRA_VOLUME = "volume";
     public static final String EXTRA_ENERGY = "energy";
+    public static final String EXTRA_CUE = "cue_name";
+    public static final String EXTRA_LOOP_BARS = "loop_bars";
 
     private static final String CHANNEL_ID = "sokoon_playback";
     private static final int NOTIFICATION_ID = 61;
@@ -101,6 +105,16 @@ public final class SokoonPlaybackService extends Service {
         } else if (ACTION_ENERGY.equals(action)) {
             engine.setEnergy(intent.getFloatExtra(EXTRA_ENERGY, 0.75f));
             updateNotification("طاقة الأداء: " + Math.round(engine.getEnergy() * 100) + "%");
+
+        } else if (ACTION_CUE.equals(action)) {
+            String cue = intent.getStringExtra(EXTRA_CUE);
+            boolean accepted = cue != null && engine.requestCue(cue);
+            updateNotification(accepted ? "انتقال عند بداية المازورة: " + cue : "نقطة الانتقال غير موجودة");
+
+        } else if (ACTION_LOOP_BARS.equals(action)) {
+            int bars = intent.getIntExtra(EXTRA_LOOP_BARS, 2);
+            boolean looping = engine.toggleLoopBars(bars);
+            updateNotification(looping ? "تكرار " + bars + " مازورتين من الموضع التالي" : "تم إيقاف التكرار أو تعذر تفعيله");
         }
 
         return START_NOT_STICKY;

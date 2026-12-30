@@ -35,13 +35,15 @@ public final class ScoreParser {
         public final float filterToHz;
         public final double filterStartSeconds;
         public final double filterEndSeconds;
+        public final float energyMin;
+        public final boolean energyResponse;
 
         Event(String instrument, String note, double frequency, double startSeconds,
               double durationSeconds, float volume, float pan, int trackIndex,
               boolean muted, boolean bass, boolean kick, float reverbSend,
               float delaySend, double glideFromHz, float glideMs, int filterMode,
               float filterFromHz, float filterToHz, double filterStartSeconds,
-              double filterEndSeconds) {
+              double filterEndSeconds, float energyMin, boolean energyResponse) {
             this.instrument = instrument;
             this.note = note;
             this.frequency = frequency;
@@ -62,6 +64,8 @@ public final class ScoreParser {
             this.filterToHz = filterToHz;
             this.filterStartSeconds = filterStartSeconds;
             this.filterEndSeconds = filterEndSeconds;
+            this.energyMin = energyMin;
+            this.energyResponse = energyResponse;
         }
     }
 
@@ -123,6 +127,11 @@ public final class ScoreParser {
         float filterToHz;
         double filterStartSeconds;
         double filterEndSeconds;
+        double swing;
+        int transpose;
+        int autoFillEveryBars;
+        float energyMin;
+        boolean energyResponse;
     }
 
     public static Score parse(String raw) throws JSONException {
@@ -148,6 +157,13 @@ public final class ScoreParser {
         float defaultHumanizeMs = (float)root.optDouble("humanizeMs", 0.0);
         if (defaultHumanizeMs < 0 || defaultHumanizeMs > 20)
             throw new JSONException("humanizeMs يجب أن يكون بين 0 و20 ms.");
+        double defaultSwing = root.optDouble("swing", 0.0);
+        int defaultTranspose = root.optInt("transpose", 0);
+        if (defaultSwing < 0 || defaultSwing > 0.45)
+            throw new JSONException("swing يجب أن يكون بين 0 و0.45.");
+        if (defaultTranspose < -24 || defaultTranspose > 24)
+            throw new JSONException("transpose يجب أن يكون بين -24 و24 نصف نغمة.");
+        JSONObject patterns = root.optJSONObject("patterns");
 
         List<SectionOccurrence> arrangement = parseArrangement(root, beatsPerBar);
         boolean arranged = !arrangement.isEmpty();
@@ -162,7 +178,7 @@ public final class ScoreParser {
         boolean anySolo = false;
         for (int ti = 0; ti < tracks.length(); ti++) {
             JSONObject track = tracks.getJSONObject(ti);
-            TrackSettings config = parseTrackSettings(track, ti, secondsPerBeat, defaultHumanizeMs);
+            TrackSettings config = parseTrackSettings(track, ti, secondsPerBeat, defaultHumanizeMs, defaultSwing, defaultTranspose);
             settings[ti] = config;
             anySolo |= config.solo;
         }
@@ -195,6 +211,12 @@ public final class ScoreParser {
                     throw new JSONException("المسار " + (ti + 1) + " يحتاج إلى sections عند استخدام arrangement.");
                 for (SectionOccurrence occurrence : arrangement) {
                     JSONArray notes = sectionNotes.optJSONArray(occurrence.name);
+                    if (notes == null && patterns != null) {
+                        String patternName = sectionNotes.optString(occurrence.name, "").trim();
+                        JSONObject patternRef = sectionNotes.optJSONObject(occurrence.name);
+                        if (patternRef != null) patternName = patternRef.optString("pattern", "").trim();
+                        notes = patterns.optJSONArray(patternName);
+                    }
                     if (notes == null) continue;
                     int added = appendNotes(events, notes, config, ti, muted,
                         occurrence.offsetBeat, occurrence.lengthBeats, secondsPerBeat,
@@ -216,6 +238,10 @@ public final class ScoreParser {
                 }
             } else {
                 JSONArray notes = track.optJSONArray("notes");
+                if (notes == null && patterns != null) {
+                    String patternName = track.optString("pattern", track.optString("notes", "")).trim();
+                    notes = patterns.optJSONArray(patternName);
+                }
                 if (notes == null || notes.length() == 0)
                     throw new JSONException("المسار " + (ti + 1) + " لا يحتوي على نغمات.");
                 int added = appendNotes(events, notes, config, ti, muted,
@@ -261,6 +287,29 @@ public final class ScoreParser {
         if (duration > 900)
             throw new JSONException("مدة المقطوعة تتجاوز 15 دقيقة.");
 
+        // Optional fills are inserted at musical bar boundaries, not by a timer.
+        for (int ti = 0; ti < settings.length; ti++) {
+            TrackSettings config = settings[ti];
+            if (config.autoFillEveryBars <= 0 || config.family != 20) continue;
+            boolean muted = config.muted || (anySolo && !config.solo);
+            for (int completedBars = config.autoFillEveryBars;
+                 completedBars < bars; completedBars += config.autoFillEveryBars) {
+                double fillBeat = completedBars * (double)beatsPerBar - 1.0;
+                for (int hit = 0; hit < 4; hit++) {
+                    double beat = fillBeat + hit * 0.25;
+                    events.add(new Event(config.instrument, "snare", 110.0,
+                        beat * secondsPerBeat, 0.16 * secondsPerBeat,
+                        (float)(config.volume * (0.42 + hit * 0.16)), 0f, ti,
+                        muted, false, false, config.reverb, config.delay,
+                        0.0, 0f, config.filterMode, config.filterFromHz,
+                        config.filterToHz, config.filterStartSeconds,
+                        config.filterEndSeconds, config.energyMin, config.energyResponse));
+                }
+            }
+        }
+        if (events.size() > 5000)
+            throw new JSONException("تجاوزت المقطوعة حد 5000 حدث بعد إضافة Auto-Fill.");
+
         events.sort(Comparator.comparingDouble(e -> e.startSeconds));
         return new Score(title, bpm, beatsPerBar, bars, duration, events, raw,
             sidechainEnabled, sidechainBassGain, sidechainReleaseMs, tracks.length());
@@ -294,7 +343,8 @@ public final class ScoreParser {
     }
 
     private static TrackSettings parseTrackSettings(JSONObject track, int trackIndex,
-            double secondsPerBeat, float defaultHumanizeMs) throws JSONException {
+            double secondsPerBeat, float defaultHumanizeMs, double defaultSwing,
+            int defaultTranspose) throws JSONException {
         TrackSettings config = new TrackSettings();
         String requested = track.optString("instrument", "").toLowerCase(Locale.ROOT).trim();
         config.instrument = InstrumentCatalog.canonical(requested);
@@ -311,6 +361,11 @@ public final class ScoreParser {
         config.humanizeMs = (float)track.optDouble("humanizeMs", defaultHumanizeMs);
         config.strumMs = (float)track.optDouble("strumMs", 0.0);
         config.glideMs = (float)track.optDouble("glideMs", 0.0);
+        config.swing = track.optDouble("swing", defaultSwing);
+        config.transpose = track.optInt("transpose", defaultTranspose);
+        config.autoFillEveryBars = track.optInt("autoFillEveryBars", 0);
+        config.energyMin = (float)track.optDouble("energyMin", 0.0);
+        config.energyResponse = track.optBoolean("energyResponse", false);
         config.muted = track.optBoolean("mute", false);
         config.solo = track.optBoolean("solo", false);
 
@@ -327,6 +382,14 @@ public final class ScoreParser {
             throw new JSONException("strumMs يجب أن يكون بين 0 و35 ms.");
         if (config.glideMs < 0 || config.glideMs > 300)
             throw new JSONException("glideMs يجب أن يكون بين 0 و300 ms.");
+        if (config.swing < 0 || config.swing > 0.45)
+            throw new JSONException("swing للمسار يجب أن يكون بين 0 و0.45.");
+        if (config.transpose < -24 || config.transpose > 24)
+            throw new JSONException("transpose للمسار يجب أن يكون بين -24 و24.");
+        if (config.autoFillEveryBars < 0 || config.autoFillEveryBars > 32)
+            throw new JSONException("autoFillEveryBars يجب أن يكون بين 0 و32.");
+        if (config.energyMin < 0f || config.energyMin > 1f)
+            throw new JSONException("energyMin يجب أن يكون بين 0 و1.");
 
         JSONObject filter = track.optJSONObject("filter");
         config.filterMode = 0;
@@ -371,6 +434,8 @@ public final class ScoreParser {
             boolean pitchedPercussion = percussion &&
                 noteName.matches("(?i)^[A-G][#b]?-?\\d+$");
             double frequency = percussion && !pitchedPercussion ? 110.0 : noteFrequency(noteName);
+            if (!percussion && config.transpose != 0)
+                frequency *= Math.pow(2.0, config.transpose / 12.0);
 
             double beat = note.optDouble("beat", -1);
             double length = note.optDouble("length", -1);
@@ -392,6 +457,11 @@ public final class ScoreParser {
             chordPositions.put(beatKey, chordPosition + 1);
 
             double startSeconds = absoluteBeat * secondsPerBeat;
+            // Swing delays every second eighth-note subdivision.
+            double eighthGrid = absoluteBeat * 2.0;
+            long eighthIndex = Math.round(eighthGrid);
+            if ((eighthIndex & 1L) == 1L && Math.abs(eighthGrid - eighthIndex) < 0.0001)
+                startSeconds += config.swing * secondsPerBeat * 0.5;
             if (config.family == 8 && config.strumMs > 0)
                 startSeconds += chordPosition * config.strumMs / 1000.0;
 
@@ -415,7 +485,7 @@ public final class ScoreParser {
                 isBass, isKick, config.reverb, config.delay, glideFrom,
                 config.glideMs, config.filterMode, config.filterFromHz,
                 config.filterToHz, config.filterStartSeconds,
-                config.filterEndSeconds));
+                config.filterEndSeconds, config.energyMin, config.energyResponse));
             added++;
             if (totalNotesBefore + added > 5000)
                 throw new JSONException("الحد الأقصى هو 5000 نغمة بعد تكرار المقاطع.");

@@ -17,6 +17,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -29,6 +33,9 @@ import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -60,6 +67,12 @@ public final class MainActivity extends Activity {
     private String currentScoreTitle = "لم تُحمّل مقطوعة بعد";
     private String pendingExportName = "مقطوعة سكون";
     private static final int REQUEST_WRITE_MUSIC = 81;
+    private static final int REQUEST_MIC_RECORD = 82;
+    private final Handler countInHandler = new Handler(Looper.getMainLooper());
+    private MicTakeRecorder micRecorder;
+    private ToneGenerator countInTone;
+    private boolean pendingMicPermission = false;
+    private boolean countInRunning = false;
 
     private static final String DEMO = "{\n" +
         "  \"title\": \"رحلة المحارب\",\n" +
@@ -269,6 +282,9 @@ public final class MainActivity extends Activity {
         add(row2, 0, 8);
         add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
         add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
+        add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
+        add(actionButton("مقارنة A/B · حفظ ومقارنة نسختين", PANEL_2, v -> showABControls()), 0, 8);
+        add(actionButton("تسجيل صوت فوق الإيقاع · عد 4 نبضات", GOLD, v -> toggleVocalTake()), 0, 8);
         add(actionButton("حفظ WAV في تطبيقات الموسيقى", GOLD, v -> exportWavDialog()), 0, 8);
         add(actionButton("تحكم بالمسارات · Mute / Solo", PANEL_2, v -> showTrackControls()), 0, 8);
         status = text("قاموس " + InstrumentCatalog.size() +
@@ -311,6 +327,107 @@ public final class MainActivity extends Activity {
         } catch (Exception e) {
             toast("تعذر تحميل تجربة V2: " + e.getMessage());
         }
+    }
+
+    private void showTransportTools() {
+        if (editor == null) return;
+        try {
+            JSONObject root = new JSONObject(editor.getText().toString());
+            Set<String> cueNames = new LinkedHashSet<>();
+            JSONArray arrangement = root.optJSONArray("arrangement");
+            if (arrangement != null) {
+                for (int i = 0; i < arrangement.length(); i++) {
+                    String cue = arrangement.optString(i, "").trim();
+                    if (!cue.isEmpty()) cueNames.add(cue);
+                }
+            }
+            JSONObject custom = root.optJSONObject("cues");
+            if (custom != null) {
+                java.util.Iterator<String> it = custom.keys();
+                while (it.hasNext()) cueNames.add(it.next());
+            }
+            ArrayList<String> names = new ArrayList<>(cueNames);
+            if (names.isEmpty()) {
+                toast("أضف arrangement أو cues إلى الكود أولًا.");
+                return;
+            }
+            String[] options = new String[names.size()];
+            for (int i = 0; i < names.size(); i++) options[i] = "انتقل إلى: " + names.get(i);
+            new AlertDialog.Builder(this)
+                .setTitle("نقاط الانتقال · Cue Points")
+                .setItems(options, (dialog, which) -> sendCue(names.get(which)))
+                .setNegativeButton("إغلاق", null)
+                .show();
+            new AlertDialog.Builder(this)
+                .setTitle("التكرار اللحظي")
+                .setMessage("يمكن تكرار المازورتين التاليتين ابتداءً من بداية المازورة القادمة، أو إيقاف التكرار الحالي.")
+                .setPositiveButton("تبديل Loop مازورتين", (d, w) -> sendLoopBars(2))
+                .setNegativeButton("لاحقًا", null)
+                .show();
+        } catch (Exception e) {
+            toast("تعذر قراءة نقاط الانتقال: " + e.getMessage());
+        }
+    }
+
+    private void sendCue(String cueName) {
+        try {
+            Intent intent = new Intent(this, SokoonPlaybackService.class)
+                .setAction(SokoonPlaybackService.ACTION_CUE)
+                .putExtra(SokoonPlaybackService.EXTRA_CUE, cueName);
+            startService(intent);
+            toast("سيتم الانتقال إلى " + cueName + " عند بداية المازورة التالية.");
+        } catch (Exception e) { toast("ابدأ تشغيل مقطوعة تحتوي على نقاط انتقال أولًا."); }
+    }
+
+    private void sendLoopBars(int bars) {
+        try {
+            Intent intent = new Intent(this, SokoonPlaybackService.class)
+                .setAction(SokoonPlaybackService.ACTION_LOOP_BARS)
+                .putExtra(SokoonPlaybackService.EXTRA_LOOP_BARS, bars);
+            startService(intent);
+            toast("تم إرسال أمر تبديل Loop.");
+        } catch (Exception e) { toast("ابدأ تشغيل مقطوعة أولًا."); }
+    }
+
+    private void showABControls() {
+        if (editor == null) return;
+        String[] options = {"حفظ المكس الحالي كنسخة A", "حفظ المكس الحالي كنسخة B",
+            "تشغيل النسخة A", "تشغيل النسخة B", "تبديل A / B للمقارنة"};
+        new AlertDialog.Builder(this)
+            .setTitle("مقارنة نسختين A/B")
+            .setMessage("احفظ إعدادين مختلفين للمقطوعة. المقارنة تعيد تشغيل النسخة المختارة من بدايتها.")
+            .setItems(options, (dialog, which) -> {
+                if (which == 0) saveMixVersion("A");
+                else if (which == 1) saveMixVersion("B");
+                else if (which == 2) playMixVersion("A");
+                else if (which == 3) playMixVersion("B");
+                else toggleMixVersion();
+            })
+            .setNegativeButton("إغلاق", null)
+            .show();
+    }
+
+    private void saveMixVersion(String slot) {
+        String raw = editor.getText().toString();
+        try {
+            ScoreParser.parse(raw);
+            prefs.edit().putString("mix_" + slot.toLowerCase(java.util.Locale.ROOT), raw).apply();
+            toast("تم حفظ النسخة " + slot + ". غيّر المكس ثم احفظ النسخة الأخرى.");
+        } catch (Exception e) { toast("لا يمكن حفظ نسخة غير صالحة: " + e.getMessage()); }
+    }
+
+    private void playMixVersion(String slot) {
+        String raw = prefs.getString("mix_" + slot.toLowerCase(java.util.Locale.ROOT), "");
+        if (raw.isEmpty()) { toast("احفظ النسخة " + slot + " أولًا."); return; }
+        editor.setText(raw);
+        prefs.edit().putString("ab_last", slot).apply();
+        playJson(raw, "Mix " + slot);
+    }
+
+    private void toggleMixVersion() {
+        String last = prefs.getString("ab_last", "B");
+        String next = "A".equals(last) ? "B" : "A";
+        playMixVersion(next);
     }
 
     private void showTrackControls() {
@@ -564,6 +681,78 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void toggleVocalTake() {
+        if (countInRunning) {
+            countInHandler.removeCallbacksAndMessages(null);
+            countInRunning = false;
+            if (countInTone != null) { countInTone.release(); countInTone = null; }
+            toast("تم إلغاء العدّ التمهيدي.");
+            return;
+        }
+        if (micRecorder != null && micRecorder.isRecording()) {
+            micRecorder.stop();
+            toast("جارٍ إنهاء التسجيل وحفظ المقطع الصوتي...");
+            return;
+        }
+        if (editor == null) { toast("افتح محرر الأكواد أولًا."); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingMicPermission = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_MIC_RECORD);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            pendingMicPermission = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_MIC_RECORD);
+            return;
+        }
+        beginCountIn();
+    }
+
+    private void beginCountIn() {
+        final int bpm;
+        try { bpm = ScoreParser.parse(editor.getText().toString()).bpm; }
+        catch (Exception e) { toast("افحص المقطوعة قبل التسجيل: " + e.getMessage()); return; }
+        final long interval = Math.max(150L, 60000L / bpm);
+        countInRunning = true;
+        countInTone = new ToneGenerator(AudioManager.STREAM_MUSIC, 75);
+        toast("استعد للتسجيل: أربع نبضات.");
+        for (int beat = 0; beat < 4; beat++) {
+            final int tick = beat;
+            countInHandler.postDelayed(() -> {
+                if (!countInRunning || countInTone == null) return;
+                countInTone.startTone(tick == 0 ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_BEEP, 75);
+            }, beat * interval);
+        }
+        countInHandler.postDelayed(() -> {
+            if (!countInRunning) return;
+            countInRunning = false;
+            if (countInTone != null) { countInTone.release(); countInTone = null; }
+            beginMicTake();
+        }, 4L * interval);
+    }
+
+    private void beginMicTake() {
+        if (micRecorder != null && micRecorder.isRecording()) { toast("يوجد تسجيل يعمل بالفعل."); return; }
+        String title = "Sokoon_Take_" + System.currentTimeMillis();
+        micRecorder = new MicTakeRecorder();
+        try {
+            micRecorder.start(getApplicationContext(), title, new MicTakeRecorder.Listener() {
+                @Override public void onSaved(String message) {
+                    runOnUiThread(() -> { toast(message); if (status != null) status.setText(message); });
+                }
+                @Override public void onError(String message) {
+                    runOnUiThread(() -> { toast(message); if (status != null) status.setText(message); });
+                }
+            });
+            playJson(editor.getText().toString(), "مرافقة صوتية");
+            if (status != null) status.setText("جارٍ تسجيل صوتك فوق الإيقاع. اضغط زر التسجيل مرة أخرى للإيقاف.");
+            toast("بدأ التسجيل. الميكروفون يعمل حتى تضغط إيقاف التسجيل.");
+        } catch (Exception e) { toast("تعذر بدء التسجيل: " + e.getMessage()); }
+    }
+
     private void startPlaybackService(Intent intent) {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
         else startService(intent);
@@ -644,6 +833,13 @@ public final class MainActivity extends Activity {
             } else {
                 toast("لم تمنح إذن التخزين؛ لم يتم حفظ الملف.");
             }
+        } else if (requestCode == REQUEST_MIC_RECORD) {
+            boolean micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            boolean storageGranted = Build.VERSION.SDK_INT >= 29 ||
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+            if (pendingMicPermission && micGranted && storageGranted) beginCountIn();
+            else if (pendingMicPermission) toast("يلزم السماح للميكروفون والتخزين لحفظ التسجيل.");
+            pendingMicPermission = false;
         }
     }
 
@@ -766,6 +962,9 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         parserExecutor.shutdownNow();
         exportExecutor.shutdownNow();
+        countInHandler.removeCallbacksAndMessages(null);
+        if (countInTone != null) { countInTone.release(); countInTone = null; }
+        if (micRecorder != null && micRecorder.isRecording()) micRecorder.stop();
         super.onDestroy();
     }
 }

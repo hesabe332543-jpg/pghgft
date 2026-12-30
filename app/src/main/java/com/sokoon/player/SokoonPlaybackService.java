@@ -21,8 +21,10 @@ public final class SokoonPlaybackService extends Service {
     public static final String ACTION_RESUME = "com.sokoon.player.RESUME";
     public static final String ACTION_STOP = "com.sokoon.player.STOP";
     public static final String ACTION_VOLUME = "com.sokoon.player.VOLUME";
+    public static final String ACTION_ENERGY = "com.sokoon.player.ENERGY";
     public static final String EXTRA_SCORE = "score_json";
     public static final String EXTRA_VOLUME = "volume";
+    public static final String EXTRA_ENERGY = "energy";
 
     private static final String CHANNEL_ID = "sokoon_playback";
     private static final int NOTIFICATION_ID = 61;
@@ -50,6 +52,7 @@ public final class SokoonPlaybackService extends Service {
             startAsForeground("جارٍ فحص المقطوعة وتجهيز الصوت");
             String json = intent.getStringExtra(EXTRA_SCORE);
             float volume = intent.getFloatExtra(EXTRA_VOLUME, 0.78f);
+            float energy = intent.getFloatExtra(EXTRA_ENERGY, 0.75f);
             long token = requestGeneration.incrementAndGet();
 
             scoreExecutor.execute(() -> {
@@ -59,6 +62,7 @@ public final class SokoonPlaybackService extends Service {
                         if (token != requestGeneration.get()) return;
                         currentTitle = score.title;
                         engine.setVolume(volume);
+                        engine.setEnergy(energy);
                         engine.play(score);
                     }
                     mainHandler.post(() -> {
@@ -93,6 +97,10 @@ public final class SokoonPlaybackService extends Service {
 
         } else if (ACTION_VOLUME.equals(action)) {
             engine.setVolume(intent.getFloatExtra(EXTRA_VOLUME, 0.78f));
+
+        } else if (ACTION_ENERGY.equals(action)) {
+            engine.setEnergy(intent.getFloatExtra(EXTRA_ENERGY, 0.75f));
+            updateNotification("طاقة الأداء: " + Math.round(engine.getEnergy() * 100) + "%");
         }
 
         return START_NOT_STICKY;

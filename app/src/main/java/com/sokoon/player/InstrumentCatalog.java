@@ -99,6 +99,9 @@ public final class InstrumentCatalog {
             "alto_voice", "tenor_voice", "bass_voice", "ahh_voice",
             "ooh_voice", "vocal_pad");
 
+        // Family 30 is a user-imported PCM WAV one-shot instrument.
+        add(30, "sample", "wav_sample", "audio_sample");
+
         add(20, "drums", "drum_kit", "percussion", "kick_drum", "bass_drum",
             "snare_drum", "side_snare", "hi_hat", "hihat", "closed_hat",
             "open_hat", "pedal_hat", "ride_cymbal", "crash_cymbal",

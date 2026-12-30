@@ -570,7 +570,7 @@ public final class ScoreParser {
             }
             startSeconds = Math.max(0.0, startSeconds);
 
-            boolean isKick = percussion && isKickName(noteName);
+            boolean isKick = (percussion || sampledOneShot) && isKickName(noteName);
             boolean isBass = config.family == 6;
             float pan = (isKick || isBass) ? 0f : (float)panValue;
 

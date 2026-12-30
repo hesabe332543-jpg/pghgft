@@ -835,7 +835,68 @@
             "length": 4
           }
         ]
+      },
+      "automation": {
+        "volume": [
+          {
+            "beat": 0,
+            "value": 0.2
+          },
+          {
+            "beat": 8,
+            "value": 0.48
+          },
+          {
+            "beat": 24,
+            "value": 0.9
+          },
+          {
+            "beat": 40,
+            "value": 0.58
+          },
+          {
+            "beat": 56,
+            "value": 1
+          },
+          {
+            "beat": 72,
+            "value": 0.36
+          }
+        ],
+        "filterCutoff": [
+          {
+            "beat": 0,
+            "value": 500
+          },
+          {
+            "beat": 8,
+            "value": 900
+          },
+          {
+            "beat": 24,
+            "value": 6800
+          },
+          {
+            "beat": 40,
+            "value": 3200
+          },
+          {
+            "beat": 56,
+            "value": 12500
+          },
+          {
+            "beat": 72,
+            "value": 1800
+          }
+        ]
       }
     }
-  ]
+  ],
+  "cues": {
+    "intro": 0,
+    "groove": 8,
+    "hook": 24,
+    "drop": 56,
+    "outro": 72
+  }
 }

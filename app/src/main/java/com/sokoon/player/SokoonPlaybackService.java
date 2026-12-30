@@ -46,6 +46,7 @@ public final class SokoonPlaybackService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         createChannel();
+        SampleWavBank.initialize(this);
         engine = new AudioEngine();
         engine.setListener(() -> mainHandler.post(() -> updateNotification("انتهت المقطوعة")));
     }

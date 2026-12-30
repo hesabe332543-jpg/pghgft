@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sokoon-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build APK and verify App Bundle

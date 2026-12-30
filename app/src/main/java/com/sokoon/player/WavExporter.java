@@ -28,6 +28,14 @@ public final class WavExporter {
     public static String exportToMusic(Context context, ScoreParser.Score score,
                                        String requestedName, float masterVolume,
                                        ProgressListener progress) throws Exception {
+        return exportToMusic(context, score, requestedName, masterVolume, 0.75f, 0f, progress);
+    }
+
+    public static String exportToMusic(Context context, ScoreParser.Score score,
+                                       String requestedName, float masterVolume,
+                                       float masterEnergy, float transposeSemitones,
+                                       ProgressListener progress) throws Exception {
+        float transposeRatio = (float)Math.pow(2.0, Math.max(-24f, Math.min(24f, transposeSemitones)) / 12.0);
         String name = safeName(requestedName);
         int sampleRate = EXPORT_SAMPLE_RATE;
         boolean hasEffects = false;
@@ -45,8 +53,8 @@ public final class WavExporter {
             throw new IllegalArgumentException("ملف WAV المتوقع كبير جدًا. قصّر المقطوعة لتقليل الحجم.");
 
         if (Build.VERSION.SDK_INT >= 29)
-            return saveWithMediaStore(context, score, name, masterVolume, progress,
-                dataBytes, sampleRate, frames, exportDurationSeconds);
+            return saveWithMediaStore(context, score, name, masterVolume, masterEnergy,
+                transposeRatio, progress, dataBytes, sampleRate, frames, exportDurationSeconds);
 
         if (Build.VERSION.SDK_INT >= 23 &&
             context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
@@ -58,7 +66,8 @@ public final class WavExporter {
 
         File file = uniqueFile(folder, name);
         try (OutputStream output = new BufferedOutputStream(new FileOutputStream(file), 65536)) {
-            renderWav(output, score, masterVolume, progress, frames, dataBytes, sampleRate);
+            renderWav(output, score, masterVolume, masterEnergy, transposeRatio,
+                progress, frames, dataBytes, sampleRate);
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
@@ -70,7 +79,8 @@ public final class WavExporter {
     }
 
     private static String saveWithMediaStore(Context context, ScoreParser.Score score,
-                                             String name, float volume, ProgressListener progress,
+                                             String name, float volume, float energy,
+                                             float transposeRatio, ProgressListener progress,
                                              long dataBytes, int sampleRate, long totalFrames,
                                              double exportDurationSeconds) throws Exception {
         ContentValues values = new ContentValues();
@@ -90,7 +100,7 @@ public final class WavExporter {
             OutputStream raw = context.getContentResolver().openOutputStream(uri, "w");
             if (raw == null) throw new IllegalStateException("تعذر فتح ملف الصوت للكتابة.");
             try (OutputStream output = new BufferedOutputStream(raw, 65536)) {
-                renderWav(output, score, volume, progress,
+                renderWav(output, score, volume, energy, transposeRatio, progress,
                     totalFrames, dataBytes, sampleRate);
             }
             ContentValues done = new ContentValues();
@@ -104,7 +114,8 @@ public final class WavExporter {
     }
 
     private static void renderWav(OutputStream output, ScoreParser.Score score,
-                                  float volume, ProgressListener progress, long totalFrames,
+                                  float volume, float energy, float transposeRatio,
+                                  ProgressListener progress, long totalFrames,
                                   long dataBytes, int sampleRate) throws Exception {
         writeHeader(output, dataBytes, sampleRate);
         AudioEngine.Mixer mixer = new AudioEngine.Mixer(score, sampleRate);
@@ -115,7 +126,7 @@ public final class WavExporter {
 
         while (writtenFrames < totalFrames) {
             int blockFrames = (int)Math.min(BLOCK_FRAMES, totalFrames - writtenFrames);
-            mixer.render(pcm, blockFrames, volume);
+            mixer.render(pcm, blockFrames, volume, energy, transposeRatio);
             bytes.clear();
             for (int i = 0; i < blockFrames * CHANNELS; i++) bytes.putShort(pcm[i]);
             output.write(bytes.array(), 0, bytes.position());

@@ -225,6 +225,10 @@ public final class AudioEngine {
             return fxTailFrames <= 0;
         }
 
+        int render(short[] output, int requestedFrames, float volume) {
+            return render(output, requestedFrames, volume, 0.75f);
+        }
+
         int render(short[] output, int requestedFrames, float volume, float energy) {
             int frames = Math.max(0, Math.min(requestedFrames, output.length / 2));
             int outFrame = 0;

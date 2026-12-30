@@ -119,9 +119,10 @@ public final class AudioEngine {
     private void renderLoop(ScoreParser.Score score, AudioTrack local) {
         short[] pcm = new short[RENDER_BLOCK_FRAMES * 2];
         boolean completedNaturally = false;
+        Mixer mixer = null;
         try {
             // Build and preload the mixer on the audio worker, never on the UI thread.
-            Mixer mixer = new Mixer(score, SAMPLE_RATE);
+            mixer = new Mixer(score, SAMPLE_RATE);
             activeMixer = mixer;
             local.play();
             while (running.get()) {
@@ -172,7 +173,7 @@ public final class AudioEngine {
             try { local.stop(); } catch (Exception ignored) {}
             try { local.release(); } catch (Exception ignored) {}
             if (track == local) track = null;
-            activeMixer = null;
+            if (activeMixer == mixer) activeMixer = null;
             if (worker == Thread.currentThread()) worker = null;
             Listener callback = listener;
             if (completedNaturally && callback != null) callback.onFinished();
@@ -447,6 +448,7 @@ public final class AudioEngine {
         long randomState;
         double baseHz;
         float[] oneShot;
+        float[] bassTransient;
 
         void start(ScoreParser.Event event, int sampleRate, long serial) {
             this.event = event;
@@ -478,10 +480,12 @@ public final class AudioEngine {
             this.randomState = ((long)(event.frequency * 997.0) ^ serial) + 0x1234abcdL;
             if (family >= 20) {
                 oneShot = DrumSampleBank.get(event.instrument, event.note, sampleRate, (int)(serial % 3));
+                bassTransient = null;
                 long noteFrames = Math.max(1L, (long)(event.durationSeconds * sampleRate));
                 totalFrames = Math.max(1L, Math.min(noteFrames, oneShot.length));
             } else {
                 oneShot = null;
+                bassTransient = family == 6 ? BassSampleBank.get(sampleRate, (int)(serial % 3)) : null;
                 totalFrames = Math.max(1L, (long)(event.durationSeconds * sampleRate));
             }
         }
@@ -558,6 +562,8 @@ public final class AudioEngine {
                 default: value = fundamental; break;
             }
 
+            if (family == 6 && bassTransient != null && age < bassTransient.length)
+                value = value * 0.84 + bassTransient[(int)age] * 0.16;
             value = applyFilter((float)value, sampleRate);
             age++;
             if (age >= totalFrames) active = false;

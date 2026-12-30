@@ -268,6 +268,7 @@ public final class MainActivity extends Activity {
         row2.addView(actionButton("مقطوعة تجريبية", PANEL_2, v -> { editor.setText(DEMO); toast("تم إدراج المقطوعة التجريبية"); }), new LinearLayout.LayoutParams(0, dp(46), 1));
         add(row2, 0, 8);
         add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
+        add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
         add(actionButton("حفظ WAV في تطبيقات الموسيقى", GOLD, v -> exportWavDialog()), 0, 8);
         add(actionButton("تحكم بالمسارات · Mute / Solo", PANEL_2, v -> showTrackControls()), 0, 8);
         status = text("قاموس " + InstrumentCatalog.size() +
@@ -292,6 +293,23 @@ public final class MainActivity extends Activity {
             toast("تم إدراج مثال Velocity وSidechain وGlide والمقاطع المتكررة");
         } catch (Exception e) {
             toast("تعذر تحميل المثال المضمّن: " + e.getMessage());
+        }
+    }
+
+    private void loadAdaptiveDemo() {
+        if (editor == null) return;
+        try (InputStream input = getAssets().open("adaptive-v2-demo.json");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            String raw = output.toString("UTF-8");
+            editor.setText(raw);
+            prefs.edit().putString("last_score", raw).apply();
+            if (status != null) status.setText("تم تحميل تجربة المحرك التفاعلي V2. افحصها ثم شغّلها.");
+            toast("تم تحميل Patterns وSwing وAuto-Fill وEnergy");
+        } catch (Exception e) {
+            toast("تعذر تحميل تجربة V2: " + e.getMessage());
         }
     }
 

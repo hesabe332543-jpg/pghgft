@@ -72,16 +72,16 @@
     {
       "instrument":"drums",
       "autoFillEveryBars":8,
-      "sections":{"verse":"trapGroove"}
+      "pattern":"trapGroove"
     },
     {
       "instrument":"strings",
       "energyResponse":true,
       "energyMin":0.25,
       "transpose":-1,
-      "sections":{"verse":[
+      "notes":[
         {"note":"A4","beat":0,"length":4}
-      ]}
+      ]
     }
   ]
 }

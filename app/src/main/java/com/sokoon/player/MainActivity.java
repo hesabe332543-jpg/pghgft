@@ -334,6 +334,7 @@ public final class MainActivity extends Activity {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
             picker.setType("audio/*");
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/wav", "audio/x-wav"});
             startActivityForResult(picker, REQUEST_IMPORT_SAMPLE);
         } catch (Exception e) {
             toast("تعذر فتح منتقي ملفات WAV على هذا الهاتف.");
@@ -399,13 +400,25 @@ public final class MainActivity extends Activity {
                 output.write(buffer, 0, count);
             }
             output.flush();
-            if (destination.exists() && !destination.delete())
-                throw new IllegalStateException("تعذر استبدال عينة سابقة.");
-            if (!temp.renameTo(destination))
+            File backup = new File(folder, key + ".previous");
+            if (backup.exists()) backup.delete();
+            if (destination.exists() && !destination.renameTo(backup))
+                throw new IllegalStateException("تعذر حفظ النسخة السابقة قبل الاستبدال.");
+            if (!temp.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination);
                 throw new IllegalStateException("تعذر تثبيت العينة في مكتبة سكون.");
-            SampleWavBank.initialize(this);
-            SampleWavBank.clearCache();
-            SampleWavBank.get(key, AudioEngine.SAMPLE_RATE);
+            }
+            try {
+                SampleWavBank.initialize(this);
+                SampleWavBank.clearCache();
+                SampleWavBank.get(key, AudioEngine.SAMPLE_RATE);
+            } catch (Exception invalidSample) {
+                destination.delete();
+                if (backup.exists()) backup.renameTo(destination);
+                SampleWavBank.clearCache();
+                throw invalidSample;
+            }
+            if (backup.exists()) backup.delete();
             toast("تم استيراد العينة: " + key + ". يمكن استخدامها كمسار sample.");
             if (status != null) status.setText("عينة WAV جاهزة: " + key);
         } catch (Exception e) {

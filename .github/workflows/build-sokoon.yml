@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build APK and verify App Bundle
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -35,13 +35,26 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build APK
+      - name: Build installable debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Upload APK
+      - name: Verify debug App Bundle packaging
+        run: gradle --no-daemon --stacktrace :app:bundleDebug
+
+      - name: Upload installable APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sokoon-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload debug App Bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sokoon-debug-aab
+          path: app/build/outputs/bundle/debug/app-debug.aab
+          if-no-files-found: warn
           retention-days: 14

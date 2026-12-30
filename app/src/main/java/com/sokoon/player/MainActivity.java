@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -17,6 +18,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
+import android.database.Cursor;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Handler;
@@ -33,6 +35,8 @@ import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -68,6 +72,7 @@ public final class MainActivity extends Activity {
     private String pendingExportName = "مقطوعة سكون";
     private static final int REQUEST_WRITE_MUSIC = 81;
     private static final int REQUEST_MIC_RECORD = 82;
+    private static final int REQUEST_IMPORT_SAMPLE = 83;
     private final Handler countInHandler = new Handler(Looper.getMainLooper());
     private MicTakeRecorder micRecorder;
     private ToneGenerator countInTone;
@@ -93,6 +98,7 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(0);
         prefs = getSharedPreferences("sokoon_settings", MODE_PRIVATE);
+        SampleWavBank.initialize(this);
         buildShell();
         showTab(0);
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -306,6 +312,8 @@ public final class MainActivity extends Activity {
         row2.addView(space(7));
         row2.addView(actionButton("مقطوعة تجريبية", PANEL_2, v -> { editor.setText(DEMO); toast("تم إدراج المقطوعة التجريبية"); }), new LinearLayout.LayoutParams(0, dp(46), 1));
         add(row2, 0, 8);
+        add(actionButton("إضافة عينة WAV من الهاتف", GOLD, v -> importWavSample()), 0, 8);
+        add(actionButton("العينات المستوردة وطريقة استخدامها", PANEL_2, v -> showImportedSamples()), 0, 8);
         add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
         add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
         add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
@@ -320,6 +328,100 @@ public final class MainActivity extends Activity {
     }
 
 
+
+    private void importWavSample() {
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("audio/*");
+            startActivityForResult(picker, REQUEST_IMPORT_SAMPLE);
+        } catch (Exception e) {
+            toast("تعذر فتح منتقي ملفات WAV على هذا الهاتف.");
+        }
+    }
+
+    private void showImportedSamples() {
+        ArrayList<String> names = new ArrayList<>(SampleWavBank.listSamples(this));
+        if (names.isEmpty()) {
+            new AlertDialog.Builder(this)
+                .setTitle("مكتبة العينات")
+                .setMessage("لم تستورد عينات بعد. اضغط إضافة عينة WAV من الهاتف، ثم استخدم الاسم داخل كود المقطوعة.")
+                .setPositiveButton("حسنًا", null).show();
+            return;
+        }
+        StringBuilder message = new StringBuilder("استخدم الآلة instrument=sample ثم اكتب اسم العينة في sample. مثال:\n\n");
+        message.append("{\n  \"instrument\": \"sample\",\n  \"sample\": \"")
+            .append(names.get(0)).append("\",\n  \"volume\": 0.8,\n  \"notes\": [\n")
+            .append("    {\"note\": \"hit\", \"beat\": 0, \"length\": 4}\n  ]\n}");
+        new AlertDialog.Builder(this)
+            .setTitle("العينات المستوردة · " + names.size())
+            .setItems(names.toArray(new String[0]), (dialog, which) ->
+                toast("اسم العينة: " + names.get(which) + " · استخدمه في حقل sample داخل الكود."))
+            .setMessage(message.toString())
+            .setPositiveButton("إغلاق", null)
+            .show();
+    }
+
+    private void handleImportedSample(Uri uri) {
+        if (uri == null) return;
+        String displayName = "sample.wav";
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) displayName = cursor.getString(index);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+
+        String base = displayName.replaceAll("(?i)\\.wav$", "");
+        String key = base.toLowerCase(java.util.Locale.ROOT)
+            .replaceAll("[^a-z0-9_-]+", "_")
+            .replaceAll("^_+|_+$", "");
+        if (key.isEmpty()) key = "sample_" + System.currentTimeMillis();
+        if (key.length() > 48) key = key.substring(0, 48);
+        File folder = SampleWavBank.sampleFolder(this);
+        File destination = new File(folder, key + ".wav");
+        File temp = new File(folder, key + ".importing");
+        long total = 0;
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             FileOutputStream output = new FileOutputStream(temp)) {
+            if (input == null) throw new IllegalStateException("تعذر فتح ملف الصوت.");
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 3L * 1024L * 1024L)
+                    throw new IllegalArgumentException("حجم العينة أكبر من 3 MiB. اختر ملفًا أقصر.");
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+            if (destination.exists() && !destination.delete())
+                throw new IllegalStateException("تعذر استبدال عينة سابقة.");
+            if (!temp.renameTo(destination))
+                throw new IllegalStateException("تعذر تثبيت العينة في مكتبة سكون.");
+            SampleWavBank.initialize(this);
+            SampleWavBank.clearCache();
+            SampleWavBank.get(key, AudioEngine.SAMPLE_RATE);
+            toast("تم استيراد العينة: " + key + ". يمكن استخدامها كمسار sample.");
+            if (status != null) status.setText("عينة WAV جاهزة: " + key);
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            //noinspection ResultOfMethodCallIgnored
+            if (destination.exists() && destination.length() == 0) destination.delete();
+            toast("لم يتم استيراد العينة: " + e.getMessage());
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_IMPORT_SAMPLE && resultCode == RESULT_OK && data != null)
+            handleImportedSample(data.getData());
+    }
 
     private void loadModernDemo() {
         if (editor == null) return;

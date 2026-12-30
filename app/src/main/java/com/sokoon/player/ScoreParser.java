@@ -14,6 +14,29 @@ import java.util.Map;
 public final class ScoreParser {
     private ScoreParser() {}
 
+    public static final class AutomationCurve {
+        public final double[] timesSeconds;
+        public final float[] values;
+        AutomationCurve(double[] timesSeconds, float[] values) {
+            this.timesSeconds = timesSeconds;
+            this.values = values;
+        }
+        public float valueAt(double seconds, float fallback) {
+            if (timesSeconds.length == 0) return fallback;
+            if (seconds <= timesSeconds[0]) return values[0];
+            int last = timesSeconds.length - 1;
+            if (seconds >= timesSeconds[last]) return values[last];
+            int lo = 0, hi = last;
+            while (hi - lo > 1) {
+                int mid = (lo + hi) >>> 1;
+                if (timesSeconds[mid] <= seconds) lo = mid; else hi = mid;
+            }
+            double span = timesSeconds[hi] - timesSeconds[lo];
+            double t = span <= 0 ? 1.0 : (seconds - timesSeconds[lo]) / span;
+            return (float)(values[lo] + (values[hi] - values[lo]) * t);
+        }
+    }
+
     public static final class Event {
         public final String instrument;
         public final String note;
@@ -37,13 +60,16 @@ public final class ScoreParser {
         public final double filterEndSeconds;
         public final float energyMin;
         public final boolean energyResponse;
+        public final AutomationCurve volumeAutomation;
+        public final AutomationCurve cutoffAutomation;
 
         Event(String instrument, String note, double frequency, double startSeconds,
               double durationSeconds, float volume, float pan, int trackIndex,
               boolean muted, boolean bass, boolean kick, float reverbSend,
               float delaySend, double glideFromHz, float glideMs, int filterMode,
               float filterFromHz, float filterToHz, double filterStartSeconds,
-              double filterEndSeconds, float energyMin, boolean energyResponse) {
+              double filterEndSeconds, float energyMin, boolean energyResponse,
+              AutomationCurve volumeAutomation, AutomationCurve cutoffAutomation) {
             this.instrument = instrument;
             this.note = note;
             this.frequency = frequency;
@@ -66,6 +92,8 @@ public final class ScoreParser {
             this.filterEndSeconds = filterEndSeconds;
             this.energyMin = energyMin;
             this.energyResponse = energyResponse;
+            this.volumeAutomation = volumeAutomation;
+            this.cutoffAutomation = cutoffAutomation;
         }
     }
 
@@ -81,10 +109,12 @@ public final class ScoreParser {
         public final float sidechainBassGain;
         public final int sidechainReleaseMs;
         public final int trackCount;
+        public final Map<String, Double> cuePoints;
 
         Score(String title, int bpm, int beatsPerBar, int bars, double durationSeconds,
               List<Event> events, String rawJson, boolean sidechainEnabled,
-              float sidechainBassGain, int sidechainReleaseMs, int trackCount) {
+              float sidechainBassGain, int sidechainReleaseMs, int trackCount,
+              Map<String, Double> cuePoints) {
             this.title = title;
             this.bpm = bpm;
             this.beatsPerBar = beatsPerBar;
@@ -96,6 +126,7 @@ public final class ScoreParser {
             this.sidechainBassGain = sidechainBassGain;
             this.sidechainReleaseMs = sidechainReleaseMs;
             this.trackCount = trackCount;
+            this.cuePoints = Collections.unmodifiableMap(new HashMap<>(cuePoints));
         }
     }
 
@@ -132,6 +163,8 @@ public final class ScoreParser {
         int autoFillEveryBars;
         float energyMin;
         boolean energyResponse;
+        AutomationCurve volumeAutomation;
+        AutomationCurve cutoffAutomation;
     }
 
     public static Score parse(String raw) throws JSONException {
@@ -303,16 +336,33 @@ public final class ScoreParser {
                         muted, false, false, config.reverb, config.delay,
                         0.0, 0f, config.filterMode, config.filterFromHz,
                         config.filterToHz, config.filterStartSeconds,
-                        config.filterEndSeconds, config.energyMin, config.energyResponse));
+                        config.filterEndSeconds, config.energyMin, config.energyResponse,
+                        config.volumeAutomation, config.cutoffAutomation));
                 }
             }
         }
         if (events.size() > 5000)
             throw new JSONException("تجاوزت المقطوعة حد 5000 حدث بعد إضافة Auto-Fill.");
 
+        Map<String, Double> cuePoints = new HashMap<>();
+        if (arranged) {
+            for (SectionOccurrence occurrence : arrangement)
+                cuePoints.putIfAbsent(occurrence.name, occurrence.offsetBeat);
+        }
+        JSONObject customCues = root.optJSONObject("cues");
+        if (customCues != null) {
+            java.util.Iterator<String> keys = customCues.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                double cueBeat = customCues.optDouble(key, -1);
+                if (cueBeat < 0 || cueBeat >= totalBeats)
+                    throw new JSONException("نقطة القفز " + key + " خارج مدة المقطوعة.");
+                cuePoints.put(key, cueBeat);
+            }
+        }
         events.sort(Comparator.comparingDouble(e -> e.startSeconds));
         return new Score(title, bpm, beatsPerBar, bars, duration, events, raw,
-            sidechainEnabled, sidechainBassGain, sidechainReleaseMs, tracks.length());
+            sidechainEnabled, sidechainBassGain, sidechainReleaseMs, tracks.length(), cuePoints);
     }
 
     private static List<SectionOccurrence> parseArrangement(JSONObject root, int beatsPerBar)
@@ -391,6 +441,15 @@ public final class ScoreParser {
         if (config.energyMin < 0f || config.energyMin > 1f)
             throw new JSONException("energyMin يجب أن يكون بين 0 و1.");
 
+        JSONObject automation = track.optJSONObject("automation");
+        if (automation != null) {
+            config.volumeAutomation = parseAutomationCurve(automation.optJSONArray("volume"),
+                secondsPerBeat, 0f, 1f, "automation.volume");
+            config.cutoffAutomation = parseAutomationCurve(automation.optJSONArray("filterCutoff"),
+                secondsPerBeat, 40f, 18000f, "automation.filterCutoff");
+            if (config.cutoffAutomation != null && config.filterMode == 0) config.filterMode = 1;
+        }
+
         JSONObject filter = track.optJSONObject("filter");
         config.filterMode = 0;
         config.filterFromHz = 18000;
@@ -417,6 +476,28 @@ public final class ScoreParser {
                 throw new JSONException("filter.endBeat يجب أن يكون أكبر من startBeat.");
         }
         return config;
+    }
+
+    private static AutomationCurve parseAutomationCurve(JSONArray points,
+            double secondsPerBeat, float min, float max, String label) throws JSONException {
+        if (points == null) return null;
+        if (points.length() < 2 || points.length() > 64)
+            throw new JSONException(label + " يحتاج من نقطتين إلى 64 نقطة.");
+        double[] times = new double[points.length()];
+        float[] values = new float[points.length()];
+        double previousBeat = -1;
+        for (int i = 0; i < points.length(); i++) {
+            JSONObject point = points.getJSONObject(i);
+            double beat = point.optDouble("beat", -1);
+            double value = point.optDouble("value", Double.NaN);
+            if (beat < 0 || beat <= previousBeat || Double.isNaN(value) ||
+                Double.isInfinite(value) || value < min || value > max)
+                throw new JSONException("نقاط " + label + " غير مرتبة أو تحتوي قيمة خارج المجال.");
+            previousBeat = beat;
+            times[i] = beat * secondsPerBeat;
+            values[i] = (float)value;
+        }
+        return new AutomationCurve(times, values);
     }
 
     private static int appendNotes(List<Event> events, JSONArray notes,
@@ -485,7 +566,8 @@ public final class ScoreParser {
                 isBass, isKick, config.reverb, config.delay, glideFrom,
                 config.glideMs, config.filterMode, config.filterFromHz,
                 config.filterToHz, config.filterStartSeconds,
-                config.filterEndSeconds, config.energyMin, config.energyResponse));
+                config.filterEndSeconds, config.energyMin, config.energyResponse,
+                config.volumeAutomation, config.cutoffAutomation));
             added++;
             if (totalNotesBefore + added > 5000)
                 throw new JSONException("الحد الأقصى هو 5000 نغمة بعد تكرار المقاطع.");

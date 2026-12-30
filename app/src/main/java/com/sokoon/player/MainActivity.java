@@ -832,6 +832,8 @@ public final class MainActivity extends Activity {
                 ScoreParser.Score score = ScoreParser.parse(raw);
                 String result = WavExporter.exportToMusic(getApplicationContext(), score, fileName,
                     prefs.getInt("volume", 78) / 100f,
+                    prefs.getInt("energy", 75) / 100f,
+                    prefs.getInt("live_transpose", 0),
                     percent -> runOnUiThread(() -> {
                         if (status != null) status.setText("تحويل الصوت إلى WAV: " + percent + "%");
                     }));

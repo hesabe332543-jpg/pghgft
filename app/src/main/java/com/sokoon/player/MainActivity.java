@@ -204,6 +204,31 @@ public final class MainActivity extends Activity {
         controls.addView(actionButton("■ إيقاف", PANEL_2, v -> sendAction(SokoonPlaybackService.ACTION_STOP, null)));
         add(controls, 0, 14);
 
+        LinearLayout energyBox = card();
+        energyBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView energyTitle = text("طاقة الأداء التفاعلية", 14, GOLD, true);
+        energyBox.addView(energyTitle);
+        TextView energyLabel = text("75% · الطبقات الحساسة للطاقة", 11, MUTED, false);
+        energyBox.addView(energyLabel);
+        SeekBar energySeek = new SeekBar(this);
+        energySeek.setMax(100);
+        energySeek.setProgress(prefs.getInt("energy", 75));
+        energySeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        energySeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        energyBox.addView(energySeek);
+        energySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int value, boolean fromUser) {
+                energyLabel.setText(value + "% · الطبقات الحساسة للطاقة");
+                if (fromUser) {
+                    prefs.edit().putInt("energy", value).apply();
+                    sendAction(SokoonPlaybackService.ACTION_ENERGY, value / 100f);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) {}
+            @Override public void onStopTrackingTouch(SeekBar seek) {}
+        });
+        add(energyBox, 0, 14);
+
         LinearLayout tips = card();
         tips.setPadding(dp(15), dp(14), dp(15), dp(14));
         tips.addView(text("تشغيل سريع وخفيف", 14, GOLD, true));
@@ -508,7 +533,8 @@ public final class MainActivity extends Activity {
                     Intent intent = new Intent(this, SokoonPlaybackService.class)
                         .setAction(SokoonPlaybackService.ACTION_PLAY)
                         .putExtra(SokoonPlaybackService.EXTRA_SCORE, raw)
-                        .putExtra(SokoonPlaybackService.EXTRA_VOLUME, prefs.getInt("volume", 78) / 100f);
+                        .putExtra(SokoonPlaybackService.EXTRA_VOLUME, prefs.getInt("volume", 78) / 100f)
+                        .putExtra(SokoonPlaybackService.EXTRA_ENERGY, prefs.getInt("energy", 75) / 100f);
                     startPlaybackService(intent);
                     toast("بدأ تشغيل: " + currentScoreTitle);
                     if (selectedTab == 0 && currentTitle != null) currentTitle.setText(currentScoreTitle);
@@ -527,7 +553,12 @@ public final class MainActivity extends Activity {
 
     private void sendAction(String action, Float value) {
         Intent intent = new Intent(this, SokoonPlaybackService.class).setAction(action);
-        if (value != null) intent.putExtra(SokoonPlaybackService.EXTRA_VOLUME, value);
+        if (value != null) {
+            if (SokoonPlaybackService.ACTION_ENERGY.equals(action))
+                intent.putExtra(SokoonPlaybackService.EXTRA_ENERGY, value);
+            else
+                intent.putExtra(SokoonPlaybackService.EXTRA_VOLUME, value);
+        }
         try {
             if (SokoonPlaybackService.ACTION_STOP.equals(action)) {
                 stopService(new Intent(this, SokoonPlaybackService.class));

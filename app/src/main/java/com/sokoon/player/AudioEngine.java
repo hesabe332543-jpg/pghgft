@@ -236,6 +236,7 @@ public final class AudioEngine {
             this.fxDelayLeft = Math.max(1, (int)(sampleRate * 0.091));
             this.fxDelayRight = Math.max(1, (int)(sampleRate * 0.137));
             DrumSampleBank.preload(score.events, sampleRate);
+            SampleWavBank.preload(score.events, sampleRate);
             boolean hasBass = false;
             for (ScoreParser.Event event : score.events) hasBass |= event.bass;
             BassSampleBank.preload(sampleRate, hasBass);
@@ -494,7 +495,9 @@ public final class AudioEngine {
             this.baseHz = event.frequency;
             this.randomState = ((long)(event.frequency * 997.0) ^ serial) + 0x1234abcdL;
             if (family >= 20) {
-                oneShot = DrumSampleBank.get(event.instrument, event.note, sampleRate, (int)(serial % 3));
+                oneShot = family == 30
+                    ? SampleWavBank.get(event.sampleKey, sampleRate)
+                    : DrumSampleBank.get(event.instrument, event.note, sampleRate, (int)(serial % 3));
                 bassTransient = null;
                 long noteFrames = Math.max(1L, (long)(event.durationSeconds * sampleRate));
                 totalFrames = Math.max(1L, Math.min(noteFrames, oneShot.length));

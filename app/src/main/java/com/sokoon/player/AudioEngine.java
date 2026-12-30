@@ -26,6 +26,7 @@ public final class AudioEngine {
     private volatile boolean paused = false;
     private volatile float masterVolume = 0.78f;
     private volatile float masterEnergy = 0.75f;
+    private volatile float masterTransposeRatio = 1.0f;
     private volatile long renderedFrames = 0;
     private volatile AudioTrack track;
     private volatile Thread worker;
@@ -37,6 +38,10 @@ public final class AudioEngine {
     public float getVolume() { return masterVolume; }
     public void setEnergy(float value) { masterEnergy = Math.max(0f, Math.min(1f, value)); }
     public float getEnergy() { return masterEnergy; }
+    public void setLiveTranspose(float semitones) {
+        float clamped = Math.max(-24f, Math.min(24f, semitones));
+        masterTransposeRatio = (float)Math.pow(2.0, clamped / 12.0);
+    }
     public long getPositionMillis() { return renderedFrames * 1000L / SAMPLE_RATE; }
     public boolean isPlaying() { return running.get() && !paused; }
     public boolean requestCue(String name) {
@@ -131,7 +136,7 @@ public final class AudioEngine {
                     continue;
                 }
 
-                int frames = mixer.render(pcm, RENDER_BLOCK_FRAMES, masterVolume, masterEnergy);
+                int frames = mixer.render(pcm, RENDER_BLOCK_FRAMES, masterVolume, masterEnergy, masterTransposeRatio);
                 if (frames <= 0) break;
 
                 // Keep a partially written block until it has been fully queued.
@@ -294,10 +299,15 @@ public final class AudioEngine {
         }
 
         int render(short[] output, int requestedFrames, float volume) {
-            return render(output, requestedFrames, volume, 0.75f);
+            return render(output, requestedFrames, volume, 0.75f, 1.0f);
         }
 
         int render(short[] output, int requestedFrames, float volume, float energy) {
+            return render(output, requestedFrames, volume, energy, 1.0f);
+        }
+
+        int render(short[] output, int requestedFrames, float volume, float energy,
+                   float transposeRatio) {
             int frames = Math.max(0, Math.min(requestedFrames, output.length / 2));
             int outFrame = 0;
 
@@ -336,7 +346,7 @@ public final class AudioEngine {
                     double sendRight = 0.0;
                     for (Voice voice : voices) {
                         if (!voice.active) continue;
-                        float sample = voice.nextSample(sampleRate);
+                        float sample = voice.nextSample(sampleRate, transposeRatio);
                         double voiceGain = (score.sidechainEnabled && voice.isBass) ? duckGain : 1.0;
                         if (voice.energyResponse) voiceGain *= 0.55 + 0.45 * energy;
                         double leftPan = voice.pan > 0 ? 1.0 - voice.pan : 1.0;
@@ -495,7 +505,7 @@ public final class AudioEngine {
 
         boolean finished() { return !active; }
 
-        float nextSample(int sampleRate) {
+        float nextSample(int sampleRate, float transposeRatio) {
             if (!active) return 0f;
 
             if (family >= 20) {
@@ -535,6 +545,7 @@ public final class AudioEngine {
                 double glideProgress = age / (double)glideFrames;
                 hz = glideFromHz + (baseHz - glideFromHz) * glideProgress;
             }
+            hz *= transposeRatio;
             if (family == 2 || family == 5 || family == 9 || family == 12) {
                 lfoPhase += 2.0 * Math.PI * 5.0 / sampleRate;
                 if (lfoPhase >= 2.0 * Math.PI) lfoPhase -= 2.0 * Math.PI;

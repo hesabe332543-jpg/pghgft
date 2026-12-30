@@ -40,6 +40,7 @@ public final class ScoreParser {
     public static final class Event {
         public final String instrument;
         public final String note;
+        public final String sampleKey;
         public final double frequency;
         public final double startSeconds;
         public final double durationSeconds;
@@ -63,7 +64,7 @@ public final class ScoreParser {
         public final AutomationCurve volumeAutomation;
         public final AutomationCurve cutoffAutomation;
 
-        Event(String instrument, String note, double frequency, double startSeconds,
+        Event(String instrument, String note, String sampleKey, double frequency, double startSeconds,
               double durationSeconds, float volume, float pan, int trackIndex,
               boolean muted, boolean bass, boolean kick, float reverbSend,
               float delaySend, double glideFromHz, float glideMs, int filterMode,
@@ -72,6 +73,7 @@ public final class ScoreParser {
               AutomationCurve volumeAutomation, AutomationCurve cutoffAutomation) {
             this.instrument = instrument;
             this.note = note;
+            this.sampleKey = sampleKey;
             this.frequency = frequency;
             this.startSeconds = startSeconds;
             this.durationSeconds = durationSeconds;
@@ -143,6 +145,7 @@ public final class ScoreParser {
 
     private static final class TrackSettings {
         String instrument;
+        String sampleKey;
         int family;
         double volume;
         double pan;
@@ -330,7 +333,7 @@ public final class ScoreParser {
                 double fillBeat = completedBars * (double)beatsPerBar - 1.0;
                 for (int hit = 0; hit < 4; hit++) {
                     double beat = fillBeat + hit * 0.25;
-                    events.add(new Event(config.instrument, "snare", 110.0,
+                    events.add(new Event(config.instrument, "snare", config.sampleKey, 110.0,
                         beat * secondsPerBeat, 0.16 * secondsPerBeat,
                         (float)(config.volume * (0.42 + hit * 0.16)), 0f, ti,
                         muted, false, false, config.reverb, config.delay,
@@ -402,6 +405,13 @@ public final class ScoreParser {
             throw new JSONException("الآلة غير موجودة في قاموس سكون في المسار " +
                 (trackIndex + 1) + ": " + requested + ".");
         config.family = InstrumentCatalog.family(config.instrument);
+        config.sampleKey = track.optString("sample", "").trim().toLowerCase(Locale.ROOT);
+        if (config.family == 30) {
+            if (config.sampleKey.endsWith(".wav"))
+                config.sampleKey = config.sampleKey.substring(0, config.sampleKey.length() - 4);
+            if (!config.sampleKey.matches("[a-z0-9_-]{1,48}"))
+                throw new JSONException("مسار sample يحتاج اسم عينة WAV صالحًا داخل sample.");
+        }
 
         config.volume = track.optDouble("volume", 0.5);
         config.pan = track.optDouble("pan", 0.0);
@@ -517,9 +527,11 @@ public final class ScoreParser {
             String noteName = note.optString("note", "").trim();
             if (noteName.isEmpty()) throw new JSONException("اسم النغمة مفقود.");
             boolean percussion = InstrumentCatalog.isPercussion(config.instrument);
+            boolean sampledOneShot = config.family == 30;
             boolean pitchedPercussion = percussion &&
                 noteName.matches("(?i)^[A-G][#b]?-?\\d+$");
-            double frequency = percussion && !pitchedPercussion ? 110.0 : noteFrequency(noteName);
+            double frequency = (sampledOneShot || (percussion && !pitchedPercussion))
+                ? 110.0 : noteFrequency(noteName);
             if (!percussion && config.transpose != 0)
                 frequency *= Math.pow(2.0, config.transpose / 12.0);
 
@@ -566,7 +578,7 @@ public final class ScoreParser {
             if (isBass) previousBassFrequency = frequency;
 
             events.add(new Event(config.instrument, noteName.toLowerCase(Locale.ROOT),
-                frequency, startSeconds, length * secondsPerBeat,
+                config.sampleKey, frequency, startSeconds, length * secondsPerBeat,
                 (float)(config.volume * velocity), pan, trackIndex, muted,
                 isBass, isKick, config.reverb, config.delay, glideFrom,
                 config.glideMs, config.filterMode, config.filterFromHz,

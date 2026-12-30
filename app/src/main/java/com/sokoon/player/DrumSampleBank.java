@@ -16,18 +16,24 @@ final class DrumSampleBank {
     static void preload(List<ScoreParser.Event> events, int sampleRate) {
         for (ScoreParser.Event event : events) {
             if (InstrumentCatalog.isPercussion(event.instrument)) {
-                get(event.instrument, event.note, sampleRate);
+                for (int variant = 0; variant < 3; variant++)
+                    get(event.instrument, event.note, sampleRate, variant);
             }
         }
     }
 
     static float[] get(String instrument, String note, int sampleRate) {
+        return get(instrument, note, sampleRate, 0);
+    }
+
+    static float[] get(String instrument, String note, int sampleRate, int variant) {
         String key = keyFor(instrument, note);
-        String cacheKey = sampleRate + ":" + key;
+        int roundRobin = Math.floorMod(variant, 3);
+        String cacheKey = sampleRate + ":" + key + ":" + roundRobin;
         synchronized (CACHE) {
             float[] sample = CACHE.get(cacheKey);
             if (sample == null) {
-                sample = generate(key, sampleRate);
+                sample = generate(key, sampleRate, roundRobin);
                 CACHE.put(cacheKey, sample);
             }
             return sample;
@@ -100,7 +106,7 @@ final class DrumSampleBank {
         return "percussion";
     }
 
-    private static float[] generate(String kind, int sampleRate) {
+    private static float[] generate(String kind, int sampleRate, int variant) {
         double seconds;
         switch (kind) {
             case "crash": seconds = 1.45; break;
@@ -121,7 +127,8 @@ final class DrumSampleBank {
 
         int length = Math.max(1, (int)(seconds * sampleRate));
         float[] sample = new float[length];
-        long random = 0x6a09e667f3bcc909L ^ kind.hashCode();
+        long random = 0x6a09e667f3bcc909L ^ kind.hashCode() ^
+            ((long)(variant + 1) * 0x9E3779B97F4A7C15L);
         double phase = 0.0;
         double phase2 = 0.0;
         double lastNoise = 0.0;

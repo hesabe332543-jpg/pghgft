@@ -242,6 +242,32 @@ public final class MainActivity extends Activity {
         });
         add(energyBox, 0, 14);
 
+        LinearLayout transposeBox = card();
+        transposeBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        transposeBox.addView(text("تحويل طبقة المقطوعة · Live Transpose", 14, GOLD, true));
+        int savedTranspose = prefs.getInt("live_transpose", 0);
+        TextView transposeLabel = text(savedTranspose + " نصف نغمة", 11, MUTED, false);
+        transposeBox.addView(transposeLabel);
+        SeekBar transposeSeek = new SeekBar(this);
+        transposeSeek.setMax(48);
+        transposeSeek.setProgress(savedTranspose + 24);
+        transposeSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        transposeSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        transposeBox.addView(transposeSeek);
+        transposeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int value, boolean fromUser) {
+                int semitones = value - 24;
+                transposeLabel.setText((semitones > 0 ? "+" : "") + semitones + " نصف نغمة");
+                if (fromUser) {
+                    prefs.edit().putInt("live_transpose", semitones).apply();
+                    sendAction(SokoonPlaybackService.ACTION_TRANSPOSE, (float)semitones);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) {}
+            @Override public void onStopTrackingTouch(SeekBar seek) {}
+        });
+        add(transposeBox, 0, 12);
+
         LinearLayout tips = card();
         tips.setPadding(dp(15), dp(14), dp(15), dp(14));
         tips.addView(text("تشغيل سريع وخفيف", 14, GOLD, true));
@@ -663,7 +689,8 @@ public final class MainActivity extends Activity {
                         .setAction(SokoonPlaybackService.ACTION_PLAY)
                         .putExtra(SokoonPlaybackService.EXTRA_SCORE, raw)
                         .putExtra(SokoonPlaybackService.EXTRA_VOLUME, prefs.getInt("volume", 78) / 100f)
-                        .putExtra(SokoonPlaybackService.EXTRA_ENERGY, prefs.getInt("energy", 75) / 100f);
+                        .putExtra(SokoonPlaybackService.EXTRA_ENERGY, prefs.getInt("energy", 75) / 100f)
+                        .putExtra(SokoonPlaybackService.EXTRA_TRANSPOSE, (float)prefs.getInt("live_transpose", 0));
                     startPlaybackService(intent);
                     toast("بدأ تشغيل: " + currentScoreTitle);
                     if (selectedTab == 0 && currentTitle != null) currentTitle.setText(currentScoreTitle);
@@ -757,6 +784,8 @@ public final class MainActivity extends Activity {
         if (value != null) {
             if (SokoonPlaybackService.ACTION_ENERGY.equals(action))
                 intent.putExtra(SokoonPlaybackService.EXTRA_ENERGY, value);
+            else if (SokoonPlaybackService.ACTION_TRANSPOSE.equals(action))
+                intent.putExtra(SokoonPlaybackService.EXTRA_TRANSPOSE, value);
             else
                 intent.putExtra(SokoonPlaybackService.EXTRA_VOLUME, value);
         }

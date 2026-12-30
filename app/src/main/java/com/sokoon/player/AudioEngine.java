@@ -282,6 +282,8 @@ public final class AudioEngine {
         }
 
         private void jumpToFrame(long frame) {
+            if (loopEnabled && (frame < loopStartFrame || frame >= loopEndFrame))
+                loopEnabled = false;
             framePosition = Math.max(0L, frame);
             eventCursor = firstEventAtOrAfter(framePosition);
             for (Voice voice : voices) voice.active = false;

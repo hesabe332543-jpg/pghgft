@@ -28,7 +28,7 @@ final class DrumSampleBank {
 
     static float[] get(String instrument, String note, int sampleRate, int variant) {
         String key = keyFor(instrument, note);
-        int roundRobin = Math.floorMod(variant, 3);
+        int roundRobin = ((variant % 3) + 3) % 3;
         String cacheKey = sampleRate + ":" + key + ":" + roundRobin;
         synchronized (CACHE) {
             float[] sample = CACHE.get(cacheKey);

@@ -704,7 +704,19 @@ public final class AudioEngine {
                 case 5: value = saw(phase) * .26 + fundamental * .57 + WaveTables.sine(phase * 3.0) * .17; break;
                 case 6: value = triangle(phase) * .72 + fundamental * .28; break;
                 case 7: value = saw(phase) * .34 + fundamental * .48 + harmonic * .18; break;
-                case 8: value = fundamental * .68 + WaveTables.sine(phase * 2.99) * .23 + WaveTables.sine(phase * 5.01) * .09; break;
+                case 8: {
+                    double second = WaveTables.sine(phase * 2.99);
+                    double fifth = WaveTables.sine(phase * 5.01);
+                    double soft = fundamental * .78 + second * .17 + fifth * .05;
+                    double medium = fundamental * .68 + second * .23 + fifth * .09;
+                    double hard = fundamental * .54 + second * .27 + fifth * .19;
+                    double layerPosition = Math.max(0.0, Math.min(1.0, velocity)) * 2.0;
+                    if (layerPosition < 1.0)
+                        value = soft + (medium - soft) * layerPosition;
+                    else
+                        value = medium + (hard - medium) * (layerPosition - 1.0);
+                    break;
+                }
                 case 9: value = saw(phase) * .55 + triangle(phase) * .3 + fundamental * .15; break;
                 case 10: value = saw(phase) * .42 + fundamental * .58; break;
                 case 11: value = fundamental * .65 + WaveTables.sine(phase * 3.93) * .24 + WaveTables.sine(phase * 6.1) * .11; break;

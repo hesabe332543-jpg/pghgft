@@ -236,13 +236,13 @@ final class DrumSampleBank {
                 }
             }
             // The three velocity layers vary transient brightness and body, not only gain.
-            double transient = value - previousOutput;
+            double transientSignal = value - previousOutput;
             previousOutput = value;
             double transientMix = velocityLayer == 0 ? 0.035 :
                 (velocityLayer == 1 ? 0.12 : 0.28);
             double bodyGain = velocityLayer == 0 ? 0.90 :
                 (velocityLayer == 1 ? 1.0 : 1.06);
-            double layered = (value * bodyGain) + transient * transientMix;
+            double layered = (value * bodyGain) + transientSignal * transientMix;
             sample[i] = (float)(layered * envelope * .82);
         }
         return sample;

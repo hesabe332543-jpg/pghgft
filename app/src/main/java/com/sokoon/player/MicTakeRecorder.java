@@ -62,9 +62,20 @@ public final class MicTakeRecorder {
 
         final Context app = context.getApplicationContext();
         final String name = safeName(requestedName);
-        final File temp = File.createTempFile("sokoon_take_", ".wav", app.getCacheDir());
+        final File temp;
+        try {
+            temp = File.createTempFile("sokoon_take_", ".wav", app.getCacheDir());
+        } catch (Exception e) {
+            AudioRecord failed = recorder;
+            recorder = null;
+            if (failed != null) {
+                try { failed.release(); } catch (Exception ignored) {}
+            }
+            throw e;
+        }
         final int shortCount = Math.max(1024, bufferBytes / 2);
         final short[] samples = new short[shortCount];
+        final byte[] pcm = new byte[shortCount * 2];
 
         active = true;
         recording = true;
@@ -79,14 +90,14 @@ public final class MicTakeRecorder {
                 while (recording) {
                     int count = recorder.read(samples, 0, samples.length, AudioRecord.READ_BLOCKING);
                     if (count > 0) {
-                        byte[] pcm = new byte[count * 2];
+                        int byteCount = count * 2;
                         for (int i = 0; i < count; i++) {
                             int value = samples[i];
                             pcm[i * 2] = (byte)(value & 0xff);
                             pcm[i * 2 + 1] = (byte)((value >>> 8) & 0xff);
                         }
-                        output.write(pcm);
-                        dataBytes += pcm.length;
+                        output.write(pcm, 0, byteCount);
+                        dataBytes += byteCount;
                     } else if (count < 0 && recording) {
                         throw new IllegalStateException("انقطع تدفق الميكروفون: " + count);
                     }
@@ -127,7 +138,21 @@ public final class MicTakeRecorder {
                 else listener.onSaved(saved);
             }
         }, "Sokoon-Mic-Take");
-        worker.start();
+        try {
+            worker.start();
+        } catch (RuntimeException e) {
+            recording = false;
+            active = false;
+            worker = null;
+            AudioRecord failed = recorder;
+            recorder = null;
+            if (failed != null) {
+                try { failed.release(); } catch (Exception ignored) {}
+            }
+            //noinspection ResultOfMethodCallIgnored
+            temp.delete();
+            throw e;
+        }
     }
 
     public synchronized void stop() {

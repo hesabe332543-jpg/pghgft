@@ -48,7 +48,8 @@ public final class WavExporter {
             }
         }
         double effectTailSeconds = hasEffects ? 0.36 : 0.0;
-        if (soundFontPath != null) effectTailSeconds = Math.max(effectTailSeconds, 3.0);
+        if (soundFontPath != null && AudioEngine.Mixer.usesSoundFont(score))
+            effectTailSeconds = Math.max(effectTailSeconds, 3.0);
         double exportDurationSeconds = score.durationSeconds + effectTailSeconds;
         long frames = (long)Math.ceil(exportDurationSeconds * sampleRate);
         long dataBytes = frames * CHANNELS * (BITS / 8);

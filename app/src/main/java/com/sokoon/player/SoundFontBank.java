@@ -4,12 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.Locale;
 
 /** Stores optional user-owned SF2/SF3 files outside the APK. */
@@ -93,7 +92,8 @@ public final class SoundFontBank {
         });
         ArrayList<File> result = new ArrayList<>();
         if (files != null) result.addAll(Arrays.asList(files));
-        result.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+        Collections.sort(result, (left, right) ->
+            left.getName().compareToIgnoreCase(right.getName()));
         return result;
     }
 

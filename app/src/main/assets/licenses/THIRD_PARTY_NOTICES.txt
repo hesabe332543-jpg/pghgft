@@ -1,0 +1,15 @@
+مكتبات ومصادر خارجية في تطبيق سكون
+
+FluidSynth
+- المكتبة: net.volcanomobile.fluidsynth-android:fluidsynth-android:2.4.6
+- المصدر: https://github.com/FluidSynth/fluidsynth
+- حزمة Android: https://github.com/VolcanoMobile/fluidsynth-android
+- الترخيص: GNU LGPL الإصدار 2.1.
+- نص الترخيص: FluidSynth-LGPL-2.1.txt
+- جسر JNI الخاص بالتطبيق: app/src/main/cpp/fluidsynth_jni.cpp
+
+مكتبات SoundFont
+لا يتضمن التطبيق ملفات SF2 أو SF3. يستورد المستخدم ملفًا يملكه من الهاتف، وتخضع ملفات SoundFont لتراخيص أصحابها بشكل مستقل.
+
+ملاحظة
+يرتبط التطبيق بمكتبة FluidSynth المشتركة ديناميكيًا، وليس بنسخة ثابتة مدمجة داخل جسر JNI.

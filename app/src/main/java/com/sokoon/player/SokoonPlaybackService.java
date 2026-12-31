@@ -48,7 +48,14 @@ public final class SokoonPlaybackService extends Service {
         createChannel();
         SampleWavBank.initialize(this);
         engine = new AudioEngine();
-        engine.setListener(() -> mainHandler.post(() -> updateNotification("انتهت المقطوعة")));
+        engine.setListener(new AudioEngine.Listener() {
+            @Override public void onFinished() {
+                mainHandler.post(() -> updateNotification("انتهت المقطوعة"));
+            }
+            @Override public void onError(String message) {
+                mainHandler.post(() -> updateNotification("تعذر تشغيل الصوت: " + message));
+            }
+        });
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {

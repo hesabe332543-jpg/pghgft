@@ -590,7 +590,8 @@ public final class AudioEngine {
                 return false;
             if (score.sidechainEnabled && (event.bass || event.kick)) return false;
             if (score.dynamicEqEnabled &&
-                (event.leadRole || family == 2 || family == 7 || family == 15))
+                (event.bass || event.kick || event.leadRole ||
+                 family == 2 || family == 7 || family == 15))
                 return false;
             return true;
         }

@@ -19,8 +19,8 @@ public final class SoundFontBank {
     private static final String KEY_PATH = "active_soundfont_path";
     private static final String KEY_NAME = "active_soundfont_name";
     // Keep imports reasonable for mid-range phones; banks stay outside the APK.
-    private static final long MAX_BYTES = 128L * 1024L * 1024L;
-    private static final long MAX_TOTAL_BYTES = 256L * 1024L * 1024L;
+    private static final long MAX_BYTES = 64L * 1024L * 1024L;
+    private static final long MAX_TOTAL_BYTES = 128L * 1024L * 1024L;
     private static final long MIN_FREE_BYTES = 4L * 1024L * 1024L;
 
     private SoundFontBank() {}
@@ -52,6 +52,7 @@ public final class SoundFontBank {
         File temporary = new File(dir, base + extension + ".importing");
         File backup = new File(dir, base + extension + ".previous");
         long total = 0L;
+        long nextStorageCheck = 1024L * 1024L;
 
         try (InputStream input = context.getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(temporary)) {
@@ -61,10 +62,13 @@ public final class SoundFontBank {
             while ((count = input.read(buffer)) != -1) {
                 total += count;
                 if (total > MAX_BYTES)
-                    throw new IllegalArgumentException("حجم مكتبة الصوت يتجاوز 128 MB.");
-                StatFs storage = new StatFs(dir.getAbsolutePath());
-                if (storage.getAvailableBytes() < MIN_FREE_BYTES + count)
-                    throw new IllegalStateException("المساحة المتاحة في الهاتف لا تكفي لاستيراد المكتبة بأمان.");
+                    throw new IllegalArgumentException("حجم مكتبة الصوت الواحدة يتجاوز 64 MB.");
+                if (total >= nextStorageCheck) {
+                    StatFs storage = new StatFs(dir.getAbsolutePath());
+                    if (storage.getAvailableBytes() < MIN_FREE_BYTES)
+                        throw new IllegalStateException("المساحة المتاحة في الهاتف لا تكفي لاستيراد المكتبة بأمان.");
+                    nextStorageCheck += 1024L * 1024L;
+                }
                 output.write(buffer, 0, count);
             }
             output.flush();
@@ -112,7 +116,7 @@ public final class SoundFontBank {
         if (installedBytes + total > MAX_TOTAL_BYTES) {
             //noinspection ResultOfMethodCallIgnored
             temporary.delete();
-            throw new IllegalArgumentException("إجمالي مكتبات SoundFont لا يمكن أن يتجاوز 256 MB. احذف مكتبة قديمة أولًا.");
+            throw new IllegalArgumentException("إجمالي مكتبات SoundFont لا يمكن أن يتجاوز 128 MB. احذف مكتبة قديمة أولًا.");
         }
 
         if (backup.exists()) backup.delete();

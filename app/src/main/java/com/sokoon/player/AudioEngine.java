@@ -270,8 +270,8 @@ public final class AudioEngine {
         Mixer(ScoreParser.Score score, int sampleRate, String soundFontPath) {
             this.score = score;
             this.sampleRate = sampleRate;
-            this.soundFontEngine = soundFontPath == null || soundFontPath.trim().isEmpty()
-                ? null : new FluidSynthEngine(soundFontPath, sampleRate);
+            this.soundFontEngine = soundFontPath == null || soundFontPath.trim().isEmpty() ||
+                !usesSoundFont(score) ? null : new FluidSynthEngine(soundFontPath, sampleRate);
             this.framesPerBar = Math.max(1L, Math.round((60.0 / score.bpm) * score.beatsPerBar * sampleRate));
             for (java.util.Map.Entry<String, Double> cue : score.cuePoints.entrySet())
                 cueFrames.put(cue.getKey(), Math.max(0L, Math.round(cue.getValue() * 60.0 / score.bpm * sampleRate)));
@@ -567,11 +567,25 @@ public final class AudioEngine {
             return low;
         }
 
+        static boolean usesSoundFont(ScoreParser.Score score) {
+            if (score == null) return false;
+            for (ScoreParser.Event event : score.events) {
+                if (midiChannelForTrack(event.trackIndex) >= 0 &&
+                    canUseSoundFont(score, event)) return true;
+            }
+            return false;
+        }
+
         private boolean canUseSoundFont(ScoreParser.Event event) {
+            return canUseSoundFont(score, event);
+        }
+
+        private static boolean canUseSoundFont(ScoreParser.Score score, ScoreParser.Event event) {
             int family = InstrumentCatalog.family(event.instrument);
-            if (family == 20 || family == 30 || event.glideMs > 0f ||
-                event.filterMode != 0 || event.volumeAutomation != null ||
-                event.cutoffAutomation != null || event.modulations.length > 0)
+            if (event.muted || event.volume <= 0.00001f || family == 20 || family == 30 ||
+                event.glideMs > 0f || event.filterMode != 0 ||
+                event.volumeAutomation != null || event.cutoffAutomation != null ||
+                (event.modulations != null && event.modulations.length > 0))
                 return false;
             if (score.sidechainEnabled && (event.bass || event.kick)) return false;
             if (score.dynamicEqEnabled &&

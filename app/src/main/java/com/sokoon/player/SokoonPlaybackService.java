@@ -119,8 +119,13 @@ public final class SokoonPlaybackService extends Service {
 
         } else if (ACTION_LOOP_BARS.equals(action)) {
             int bars = intent.getIntExtra(EXTRA_LOOP_BARS, 2);
+            boolean wasLooping = engine.isLoopEnabled();
             boolean looping = engine.toggleLoopBars(bars);
-            updateNotification(looping ? "تكرار " + bars + " مازورتين من الموضع التالي" : "تم إيقاف التكرار أو تعذر تفعيله");
+            String message;
+            if (looping) message = "تم تفعيل تكرار " + bars + " مازورة من الموضع التالي";
+            else if (wasLooping && !engine.isLoopEnabled()) message = "تم إيقاف التكرار";
+            else message = "تعذر تفعيل التكرار عند هذا الموضع";
+            updateNotification(message);
 
         } else if (ACTION_TRANSPOSE.equals(action)) {
             float semitones = intent.getFloatExtra(EXTRA_TRANSPOSE, 0f);

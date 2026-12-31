@@ -70,7 +70,7 @@ public final class FluidSynthEngine implements AutoCloseable {
         ArrayList<Preset> presets = new ArrayList<>(rows.length);
         for (String row : rows) {
             if (row == null) continue;
-            String[] fields = row.split("\\t", 3);
+            String[] fields = row.split("\\|", 3);
             if (fields.length != 3) continue;
             try {
                 int bank = Integer.parseInt(fields[0]);

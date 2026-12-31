@@ -834,19 +834,25 @@ public final class MainActivity extends Activity {
         }
         if (editor == null) { toast("افتح محرر الأكواد أولًا."); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pendingMicPermission = true;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_MIC_RECORD);
+            requestMicPermissions();
             return;
         }
         if (Build.VERSION.SDK_INT < 29 &&
             checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            pendingMicPermission = true;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_MIC_RECORD);
+            requestMicPermissions();
             return;
         }
         beginCountIn();
+    }
+
+    private void requestMicPermissions() {
+        pendingMicPermission = true;
+        if (Build.VERSION.SDK_INT < 29) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_MIC_RECORD);
+        } else {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC_RECORD);
+        }
     }
 
     private void beginCountIn() {

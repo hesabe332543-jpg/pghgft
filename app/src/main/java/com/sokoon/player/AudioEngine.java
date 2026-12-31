@@ -64,8 +64,8 @@ public final class AudioEngine {
 
         int minBytes = AudioTrack.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        // Keep roughly 90 ms queued to absorb short CPU scheduling delays on modest phones.
-        int targetBufferBytes = RENDER_BLOCK_FRAMES * 4 * 8;
+        // AudioTrack's streaming queue absorbs short scheduling delays; keep roughly 140 ms queued.
+        int targetBufferBytes = RENDER_BLOCK_FRAMES * 4 * 12;
         if (minBytes <= 0) minBytes = targetBufferBytes;
         int bufferBytes = Math.max(minBytes, targetBufferBytes);
 
@@ -309,6 +309,10 @@ public final class AudioEngine {
             fxCursor = 0;
             fxTailFrames = 0;
             duckGain = 1.0;
+            maskDuckGain = 1.0;
+            subBassDuckGain = 1.0;
+            maskHoldFrames = 0;
+            subBassHoldFrames = 0;
         }
 
         boolean isFinished() {
@@ -360,6 +364,16 @@ public final class AudioEngine {
                     segmentFrames = (int)Math.min(segmentFrames, loopEndFrame - framePosition);
                 if (segmentFrames <= 0) continue;
 
+                if (!hasActiveVoice() && fxTailFrames <= 0) {
+                    int firstSample = outFrame * 2;
+                    int endSample = (outFrame + segmentFrames) * 2;
+                    Arrays.fill(output, firstSample, endSample, (short)0);
+                    advanceSilentState(segmentFrames);
+                    framePosition += segmentFrames;
+                    outFrame += segmentFrames;
+                    continue;
+                }
+
                 int segmentEnd = outFrame + segmentFrames;
                 while (outFrame < segmentEnd) {
                     double left = 0.0;
@@ -379,7 +393,7 @@ public final class AudioEngine {
                         left += sample * leftPan * voiceGain;
                         right += sample * rightPan * voiceGain;
 
-                                    double send = voice.reverbSend * 0.55 + voice.delaySend;
+                        double send = voice.reverbSend * 0.55 + voice.delaySend;
                         if (send > 0.0) {
                             sendLeft += sample * leftPan * send * voiceGain;
                             sendRight += sample * rightPan * send * voiceGain;
@@ -436,6 +450,31 @@ public final class AudioEngine {
                 }
             }
             return frames;
+        }
+
+        private boolean hasActiveVoice() {
+            for (Voice voice : voices) if (voice.active) return true;
+            return false;
+        }
+
+        private void advanceSilentState(int frames) {
+            if (frames <= 0) return;
+            if (score.sidechainEnabled && duckGain < 0.99999)
+                duckGain = 1.0 - (1.0 - duckGain) *
+                    Math.pow(1.0 - duckReleaseCoefficient, frames);
+            if (!score.dynamicEqEnabled) return;
+            long maskHeld = Math.min(maskHoldFrames, (long)frames);
+            maskHoldFrames -= maskHeld;
+            long maskReleaseFrames = frames - maskHeld;
+            if (maskReleaseFrames > 0 && maskDuckGain < 0.99999)
+                maskDuckGain = 1.0 - (1.0 - maskDuckGain) *
+                    Math.pow(1.0 - dynamicEqReleaseCoefficient, maskReleaseFrames);
+            long subHeld = Math.min(subBassHoldFrames, (long)frames);
+            subBassHoldFrames -= subHeld;
+            long subReleaseFrames = frames - subHeld;
+            if (subReleaseFrames > 0 && subBassDuckGain < 0.99999)
+                subBassDuckGain = 1.0 - (1.0 - subBassDuckGain) *
+                    Math.pow(1.0 - dynamicEqReleaseCoefficient, subReleaseFrames);
         }
 
         private static double softClip(double value) {
@@ -517,6 +556,7 @@ public final class AudioEngine {
         double lfoPhase;
         long randomState;
         double baseHz;
+        double currentPitchHz;
         float[] oneShot;
         float[] bassTransient;
 
@@ -559,6 +599,7 @@ public final class AudioEngine {
             this.phase2 = 0.0;
             this.lfoPhase = 0.0;
             this.baseHz = event.frequency;
+            this.currentPitchHz = event.frequency;
             this.randomState = ((long)(event.frequency * 997.0) ^ serial) + 0x1234abcdL;
             if (family >= 20) {
                 oneShotSecondary = null;
@@ -592,7 +633,17 @@ public final class AudioEngine {
 
         float nextSample(int sampleRate, float transposeRatio) {
             if (!active) return 0f;
-            if ((age & 31L) == 0L) updateModulation(sampleRate);
+            if ((age & 31L) == 0L) {
+                updateModulation(sampleRate);
+                double targetHz = baseHz;
+                if (glideFrames > 0 && age < glideFrames) {
+                    double glideProgress = age / (double)glideFrames;
+                    targetHz = glideFromHz + (baseHz - glideFromHz) * glideProgress;
+                }
+                targetHz *= transposeRatio * modPitchRatio;
+                if (event.scaleMask != 0) targetHz = quantizeToScale(targetHz, event.scaleMask);
+                currentPitchHz = targetHz;
+            }
 
             if (family >= 20) {
                 float value = (oneShot != null && age < oneShot.length) ? oneShot[(int)age] : 0f;
@@ -628,12 +679,7 @@ public final class AudioEngine {
             double remaining = (totalFrames - age) / (double)sampleRate;
             envelope *= Math.min(1.0, remaining / .035);
 
-            double hz = baseHz;
-            if (glideFrames > 0 && age < glideFrames) {
-                double glideProgress = age / (double)glideFrames;
-                hz = glideFromHz + (baseHz - glideFromHz) * glideProgress;
-            }
-            hz *= transposeRatio * modPitchRatio;
+            double hz = currentPitchHz;
             if (family == 2 || family == 5 || family == 9 || family == 12) {
                 lfoPhase += 2.0 * Math.PI * 5.0 / sampleRate;
                 if (lfoPhase >= 2.0 * Math.PI) lfoPhase -= 2.0 * Math.PI;
@@ -702,10 +748,27 @@ public final class AudioEngine {
         }
 
         float applyDynamicMask(float input, double maskGain, float lowMidCutHz, int sampleRate) {
+            if (maskGain >= 0.99999) return input;
             double alpha = 1.0 - Math.exp(-2.0 * Math.PI * lowMidCutHz / sampleRate);
             dynamicMaskLowState += alpha * (input - dynamicMaskLowState);
             // A gentle low-mid carve plus a small level tuck gives the lead space.
             return (float)((input - dynamicMaskLowState * 0.28) * maskGain);
+        }
+
+        private static double quantizeToScale(double frequency, int scaleMask) {
+            if (!(frequency > 0.0) || Double.isInfinite(frequency) || Double.isNaN(frequency))
+                return 440.0;
+            int midi = (int)Math.round(69.0 + 12.0 * (Math.log(frequency / 440.0) / Math.log(2.0)));
+            int best = midi;
+            int bestDistance = Integer.MAX_VALUE;
+            for (int candidate = midi - 6; candidate <= midi + 6; candidate++) {
+                if ((scaleMask & (1 << Math.floorMod(candidate, 12))) == 0) continue;
+                int distance = Math.abs(candidate - midi);
+                if (distance < bestDistance || (distance == bestDistance && candidate < best)) {
+                    best = candidate; bestDistance = distance;
+                }
+            }
+            return 440.0 * Math.pow(2.0, (best - 69) / 12.0);
         }
 
         private float applyFilter(float input, int sampleRate) {

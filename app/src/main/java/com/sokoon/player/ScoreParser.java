@@ -79,6 +79,7 @@ public final class ScoreParser {
         public final ModulationRoute[] modulations;
         public final double secondsPerBeat;
         public final boolean leadRole;
+        public final int scaleMask;
 
         Event(String instrument, String note, String sampleKey, double frequency, double startSeconds,
               double durationSeconds, float volume, float pan, float velocity, int trackIndex,
@@ -87,7 +88,8 @@ public final class ScoreParser {
               float filterFromHz, float filterToHz, double filterStartSeconds,
               double filterEndSeconds, float energyMin, boolean energyResponse,
               AutomationCurve volumeAutomation, AutomationCurve cutoffAutomation,
-              ModulationRoute[] modulations, double secondsPerBeat, boolean leadRole) {
+              ModulationRoute[] modulations, double secondsPerBeat, boolean leadRole,
+              int scaleMask) {
             this.instrument = instrument;
             this.note = note;
             this.sampleKey = sampleKey;
@@ -117,6 +119,7 @@ public final class ScoreParser {
             this.modulations = modulations == null ? new ModulationRoute[0] : modulations;
             this.secondsPerBeat = secondsPerBeat;
             this.leadRole = leadRole;
+            this.scaleMask = scaleMask;
         }
     }
 
@@ -128,6 +131,11 @@ public final class ScoreParser {
         ScaleConfig(int root, int[] intervals, boolean enabled, boolean preserveChromaticFills) {
             this.root = root; this.enabled = enabled; this.preserveChromaticFills = preserveChromaticFills;
             for (int interval : intervals) allowed[(root + interval + 120) % 12] = true;
+        }
+        int toMask() {
+            int mask = 0;
+            for (int i = 0; i < 12; i++) if (allowed[i]) mask |= (1 << i);
+            return enabled ? mask : 0;
         }
     }
 
@@ -400,7 +408,7 @@ public final class ScoreParser {
                         config.filterToHz, config.filterStartSeconds,
                         config.filterEndSeconds, config.energyMin, config.energyResponse,
                         config.volumeAutomation, config.cutoffAutomation,
-                        config.modulations, secondsPerBeat, false));
+                        config.modulations, secondsPerBeat, false, 0));
                 }
             }
         }
@@ -603,9 +611,10 @@ public final class ScoreParser {
             }
             if (!percussion && !sampledOneShot && config.transpose != 0)
                 frequency *= Math.pow(2.0, config.transpose / 12.0);
-            if (!percussion && !sampledOneShot && scale != null && scale.enabled &&
-                !(scale.preserveChromaticFills && note.optBoolean("chromatic", false)))
-                frequency = quantizeToScale(frequency, scale);
+            boolean noteScaleLock = !percussion && !sampledOneShot && scale != null && scale.enabled &&
+                !(scale.preserveChromaticFills && note.optBoolean("chromatic", false));
+            if (noteScaleLock) frequency = quantizeToScale(frequency, scale);
+            int eventScaleMask = noteScaleLock ? scale.toMask() : 0;
 
             double beat = note.optDouble("beat", -1);
             double length = note.optDouble("length", -1);
@@ -664,7 +673,7 @@ public final class ScoreParser {
                 config.filterToHz, config.filterStartSeconds,
                 config.filterEndSeconds, config.energyMin, config.energyResponse,
                 config.volumeAutomation, config.cutoffAutomation,
-                config.modulations, secondsPerBeat, config.leadRole));
+                config.modulations, secondsPerBeat, config.leadRole, eventScaleMask));
             added++;
             if (totalNotesBefore + added > 5000)
                 throw new JSONException("الحد الأقصى هو 5000 نغمة بعد تكرار المقاطع.");

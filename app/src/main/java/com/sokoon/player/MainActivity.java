@@ -336,8 +336,6 @@ public final class MainActivity extends Activity {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
             picker.setType("*/*");
-            picker.putExtra(Intent.EXTRA_MIME_TYPES,
-                new String[]{"application/octet-stream", "audio/*"});
             startActivityForResult(picker, REQUEST_IMPORT_SOUNDFONT);
         } catch (Exception e) {
             toast("تعذر فتح منتقي ملفات مكتبات الصوت.");

@@ -87,7 +87,7 @@ final class SampleWavBank {
         if (!ascii(bytes, 0, "RIFF") || !ascii(bytes, 8, "WAVE"))
             throw new IllegalArgumentException("العينة ليست ملف WAV صالحًا.");
 
-        int format = 0, channels = 0, sampleRate = 0, bits = 0;
+        int format = 0, channels = 0, sampleRate = 0, bits = 0, blockAlign = 0;
         int dataOffset = -1, dataLength = 0;
         int cursor = 12;
         while (cursor + 8 <= bytes.length) {
@@ -96,11 +96,13 @@ final class SampleWavBank {
             if (chunkLengthLong > Integer.MAX_VALUE) break;
             int chunkLength = (int)chunkLengthLong;
             int start = cursor + 8;
-            if (start + chunkLength > bytes.length) break;
+            // Subtraction-based bounds checks avoid integer overflow on malformed chunks.
+            if (start > bytes.length || chunkLength > bytes.length - start) break;
             if ("fmt ".equals(chunk) && chunkLength >= 16) {
                 format = uint16(bytes, start);
                 channels = uint16(bytes, start + 2);
                 sampleRate = (int)uint32(bytes, start + 4);
+                blockAlign = uint16(bytes, start + 12);
                 bits = uint16(bytes, start + 14);
             } else if ("data".equals(chunk)) {
                 dataOffset = start;
@@ -110,10 +112,13 @@ final class SampleWavBank {
         }
 
         if (format != 1 || (channels != 1 && channels != 2) || bits != 16 ||
-            sampleRate < 8000 || sampleRate > 96000 || dataOffset < 0)
+            sampleRate < 8000 || sampleRate > 96000 || dataOffset < 0 ||
+            blockAlign != channels * 2)
             throw new IllegalArgumentException("يدعم سكون عينات WAV غير مضغوطة PCM 16-bit mono/stereo فقط.");
 
         int bytesPerFrame = channels * 2;
+        if (dataLength <= 0 || dataLength % bytesPerFrame != 0)
+            throw new IllegalArgumentException("بيانات WAV غير مكتملة أو غير محاذية لإطارات الصوت.");
         int sourceFrames = dataLength / bytesPerFrame;
         if (sourceFrames < 1 || sourceFrames > sampleRate * MAX_SAMPLE_SECONDS)
             throw new IllegalArgumentException("مدة العينة يجب ألا تتجاوز 5 ثوانٍ.");

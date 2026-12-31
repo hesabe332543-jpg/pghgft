@@ -140,6 +140,11 @@ public final class ScoreParser {
         public final List<Event> events;
         public final String rawJson;
         public final boolean sidechainEnabled;
+        public final boolean dynamicEqEnabled;
+        public final float dynamicMaskGain;
+        public final float dynamicSubBassGain;
+        public final int dynamicEqReleaseMs;
+        public final float dynamicLowMidCutHz;
         public final float sidechainBassGain;
         public final int sidechainReleaseMs;
         public final int trackCount;
@@ -147,6 +152,8 @@ public final class ScoreParser {
 
         Score(String title, int bpm, int beatsPerBar, int bars, double durationSeconds,
               List<Event> events, String rawJson, boolean sidechainEnabled,
+              boolean dynamicEqEnabled, float dynamicMaskGain, float dynamicSubBassGain,
+              int dynamicEqReleaseMs, float dynamicLowMidCutHz,
               float sidechainBassGain, int sidechainReleaseMs, int trackCount,
               Map<String, Double> cuePoints) {
             this.title = title;
@@ -157,6 +164,11 @@ public final class ScoreParser {
             this.events = Collections.unmodifiableList(events);
             this.rawJson = rawJson;
             this.sidechainEnabled = sidechainEnabled;
+            this.dynamicEqEnabled = dynamicEqEnabled;
+            this.dynamicMaskGain = dynamicMaskGain;
+            this.dynamicSubBassGain = dynamicSubBassGain;
+            this.dynamicEqReleaseMs = dynamicEqReleaseMs;
+            this.dynamicLowMidCutHz = dynamicLowMidCutHz;
             this.sidechainBassGain = sidechainBassGain;
             this.sidechainReleaseMs = sidechainReleaseMs;
             this.trackCount = trackCount;
@@ -260,6 +272,17 @@ public final class ScoreParser {
         float sidechainBassGain = sidechain == null ? 0.58f :
             (float)sidechain.optDouble("bassGain", 0.58);
         int sidechainReleaseMs = sidechain == null ? 125 : sidechain.optInt("releaseMs", 125);
+        JSONObject dynamicEq = root.optJSONObject("dynamicEq");
+        boolean dynamicEqEnabled = dynamicEq != null && dynamicEq.optBoolean("enabled", true);
+        float dynamicMaskGain = dynamicEq == null ? 0.84f : (float)dynamicEq.optDouble("maskGain", 0.84);
+        float dynamicSubBassGain = dynamicEq == null ? 0.58f : (float)dynamicEq.optDouble("subBassGain", 0.58);
+        int dynamicEqReleaseMs = dynamicEq == null ? 180 : dynamicEq.optInt("releaseMs", 180);
+        float dynamicLowMidCutHz = dynamicEq == null ? 180f : (float)dynamicEq.optDouble("lowMidCutHz", 180);
+        if (dynamicMaskGain < 0.5f || dynamicMaskGain > 1.0f ||
+            dynamicSubBassGain < 0.25f || dynamicSubBassGain > 1.0f ||
+            dynamicEqReleaseMs < 40 || dynamicEqReleaseMs > 600 ||
+            dynamicLowMidCutHz < 80f || dynamicLowMidCutHz > 600f)
+            throw new JSONException("إعدادات dynamicEq خارج الحدود المسموحة.");
         if (sidechainBassGain < 0.25f || sidechainBassGain > 1.0f)
             throw new JSONException("sidechain.bassGain يجب أن يكون بين 0.25 و1.");
         if (sidechainReleaseMs < 40 || sidechainReleaseMs > 400)
@@ -292,7 +315,7 @@ public final class ScoreParser {
                     if (notes == null) continue;
                     int added = appendNotes(events, notes, config, ti, muted,
                         occurrence.offsetBeat, occurrence.lengthBeats, secondsPerBeat,
-                        chordPositions, previousBassFrequency, totalNotes, maxBeat, scale);
+                        chordPositions, previousBassFrequency, totalNotes, maxBeat, beatsPerBar, scale);
                     previousBassFrequency = lastBassFrequency(events, ti, previousBassFrequency);
                     notesInTrack += added;
                     totalNotes += added;
@@ -318,7 +341,7 @@ public final class ScoreParser {
                     throw new JSONException("المسار " + (ti + 1) + " لا يحتوي على نغمات.");
                 int added = appendNotes(events, notes, config, ti, muted,
                     0.0, Double.POSITIVE_INFINITY, secondsPerBeat,
-                    chordPositions, previousBassFrequency, totalNotes, maxBeat, scale);
+                    chordPositions, previousBassFrequency, totalNotes, maxBeat, beatsPerBar, scale);
                 notesInTrack += added;
                 totalNotes += added;
                 for (int i = 0; i < notes.length(); i++) {
@@ -402,7 +425,9 @@ public final class ScoreParser {
         }
         events.sort(Comparator.comparingDouble(e -> e.startSeconds));
         return new Score(title, bpm, beatsPerBar, bars, duration, events, raw,
-            sidechainEnabled, sidechainBassGain, sidechainReleaseMs, tracks.length(), cuePoints);
+            sidechainEnabled, dynamicEqEnabled, dynamicMaskGain, dynamicSubBassGain,
+            dynamicEqReleaseMs, dynamicLowMidCutHz,
+            sidechainBassGain, sidechainReleaseMs, tracks.length(), cuePoints);
     }
 
     private static List<SectionOccurrence> parseArrangement(JSONObject root, int beatsPerBar)
@@ -558,7 +583,8 @@ public final class ScoreParser {
             TrackSettings config, int trackIndex, boolean muted,
             double sectionOffsetBeat, double sectionLengthBeats, double secondsPerBeat,
             Map<Long, Integer> chordPositions, double previousBassFrequency,
-            int totalNotesBefore, double maxBeatBefore, ScaleConfig scale) throws JSONException {
+            int totalNotesBefore, double maxBeatBefore, int beatsPerBar,
+            ScaleConfig scale) throws JSONException {
         int added = 0;
         double maxBeat = maxBeatBefore;
         for (int ni = 0; ni < notes.length(); ni++) {
@@ -608,8 +634,8 @@ public final class ScoreParser {
                 startSeconds += config.swing * secondsPerBeat * 0.5;
             if (config.grooveMap != null && percussion &&
                 !isKickName(noteName) && (isHatName(noteName) || isSnareName(noteName))) {
-                double beatInBar = absoluteBeat % Math.max(1, config.grooveMap.length > 16 ? 4 : 4);
-                int step = (int)Math.round(beatInBar * config.grooveMap.length / 4.0);
+                double beatInBar = absoluteBeat % Math.max(1, beatsPerBar);
+                int step = (int)Math.round(beatInBar * config.grooveMap.length / Math.max(1, beatsPerBar));
                 step = Math.floorMod(step, config.grooveMap.length);
                 startSeconds += config.grooveMap[step] * secondsPerBeat;
             }
@@ -700,15 +726,17 @@ public final class ScoreParser {
             String sourceName = route.optString("source", "lfo").toLowerCase(Locale.ROOT);
             String targetName = route.optString("target", "cutoff").toLowerCase(Locale.ROOT);
             int source = "lfo".equals(sourceName) ? 1 :
-                ("velocity".equals(sourceName) ? 2 : ("beatphase".equals(sourceName) || "beatPhase".equals(sourceName) ? 3 : 0));
+                ("velocity".equals(sourceName) ? 2 : ("beatphase".equals(sourceName) ? 3 : 0));
             int target = "cutoff".equals(targetName) ? 1 :
                 ("pan".equals(targetName) ? 2 : ("pitch".equals(targetName) ? 3 :
-                ("reverb".equals(targetName) || "reverbSend".equals(targetName) ? 4 : 0)));
+                ("reverb".equals(targetName) || "reverbsend".equals(targetName) ? 4 : 0)));
             float amount = (float)route.optDouble("amount", 0.0);
             float rate = (float)route.optDouble("rateHz", 0.2);
             float phase = (float)Math.toRadians(route.optDouble("phase", 0.0));
+            float targetLimit = target == 1 ? 2f : (target == 2 ? 1f : (target == 3 ? 12f : 0.35f));
             if (source == 0 || target == 0 || Float.isNaN(amount) || Float.isInfinite(amount) ||
-                Math.abs(amount) > 12f || rate < 0.01f || rate > 8f || phase < -6.284f || phase > 6.284f)
+                Float.isNaN(rate) || Float.isInfinite(rate) || Math.abs(amount) > targetLimit ||
+                rate < 0.01f || rate > 8f || phase < -6.284f || phase > 6.284f)
                 throw new JSONException("إعداد modMatrix غير صالح: تحقق من source وtarget وamount وrateHz.");
             result[i] = new ModulationRoute(source, target, amount, rate, phase);
         }

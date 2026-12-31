@@ -319,6 +319,8 @@ public final class MainActivity extends Activity {
         add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
         add(actionButton("تجربة محرك V3 · Dynamic EQ / Mod / Groove / Scale", GOLD, v -> loadAdvancedDemo()), 0, 8);
         add(actionButton("اختبار مكتبة SoundFont · Piano / Strings / Flute", GOLD, v -> loadSoundFontDemo()), 0, 8);
+        add(actionButton("استعراض كل أصوات SF2 وتخصيصها لمسار", PANEL_2,
+            v -> showSoundFontPresetBrowser()), 0, 8);
         add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
         add(actionButton("مقارنة A/B · حفظ ومقارنة نسختين", PANEL_2, v -> showABControls()), 0, 8);
         add(actionButton("تسجيل صوت فوق الإيقاع · عد 4 نبضات", GOLD, v -> toggleVocalTake()), 0, 8);
@@ -426,6 +428,127 @@ public final class MainActivity extends Activity {
                         }
                     }).setNegativeButton("إغلاق", null).show();
             }).setNegativeButton("إغلاق", null).show();
+    }
+
+    private void showSoundFontPresetBrowser() {
+        final String activePath = SoundFontBank.getActivePath(this);
+        if (activePath == null) {
+            toast("فعّل مكتبة SF2 من الإعدادات أولًا.");
+            return;
+        }
+        if (!FluidSynthEngine.isLibraryAvailable()) {
+            toast("محرك FluidSynth الأصلي غير متاح في هذا البناء.");
+            return;
+        }
+        toast("جارٍ قراءة أسماء الآلات والبنوك داخل المكتبة...");
+        exportExecutor.execute(() -> {
+            FluidSynthEngine engine = null;
+            FluidSynthEngine.Preset[] presets = new FluidSynthEngine.Preset[0];
+            String errorMessage = null;
+            try {
+                // Enumerate on a worker thread; never parse a large SF2 on the UI thread.
+                engine = new FluidSynthEngine(activePath, 22050);
+                presets = engine.getPresets();
+                if (presets.length == 0) errorMessage = "لم تعثر المكتبة على Presets قابلة للعرض.";
+            } catch (Exception error) {
+                errorMessage = error.getMessage() == null
+                    ? "تعذر قراءة قائمة الأصوات." : error.getMessage();
+            } finally {
+                if (engine != null) engine.close();
+            }
+            final FluidSynthEngine.Preset[] result = presets;
+            final String failure = errorMessage;
+            runOnUiThread(() -> {
+                if (failure != null) {
+                    new AlertDialog.Builder(this)
+                        .setTitle("تعذر استعراض المكتبة")
+                        .setMessage(failure)
+                        .setPositiveButton("حسنًا", null)
+                        .show();
+                } else {
+                    showSoundFontPresetItems(result);
+                }
+            });
+        });
+    }
+
+    private void showSoundFontPresetItems(FluidSynthEngine.Preset[] presets) {
+        String[] labels = new String[presets.length];
+        for (int i = 0; i < presets.length; i++) {
+            FluidSynthEngine.Preset preset = presets[i];
+            labels[i] = "Bank " + preset.bank + " · Program " + preset.program +
+                "  —  " + preset.name + (preset.bank >= 128 ? "  ·  طبول" : "");
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("أصوات المكتبة · " + presets.length + " Preset")
+            .setMessage("اختر صوتًا ثم حدّد المسار الذي سيستخدمه. يتم اختيار البنك والبرنامج الحقيقيين الموجودين داخل ملف SF2.")
+            .setItems(labels, (dialog, which) ->
+                chooseTrackForSoundFontPreset(presets[which]))
+            .setNegativeButton("إغلاق", null)
+            .show();
+    }
+
+    private void chooseTrackForSoundFontPreset(FluidSynthEngine.Preset preset) {
+        if (editor == null) showTab(1);
+        if (editor == null) {
+            toast("افتح محرر المقطوعات أولًا.");
+            return;
+        }
+        try {
+            JSONObject rootJson = new JSONObject(editor.getText().toString());
+            JSONArray tracks = rootJson.optJSONArray("tracks");
+            if (tracks == null || tracks.length() == 0) {
+                toast("أضف مسارات داخل tracks أولًا.");
+                return;
+            }
+            java.util.ArrayList<Integer> eligible = new java.util.ArrayList<>();
+            java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+            boolean drumPreset = preset.bank >= 128;
+            for (int i = 0; i < tracks.length(); i++) {
+                JSONObject track = tracks.optJSONObject(i);
+                if (track == null) continue;
+                String requested = track.optString("instrument", "synth");
+                String canonical = InstrumentCatalog.canonical(requested);
+                int family = canonical == null ? 10 : InstrumentCatalog.family(canonical);
+                if (family == 30) continue;
+                if (drumPreset != (family == 20)) continue;
+                eligible.add(i);
+                labels.add("المسار " + (i + 1) + " · " +
+                    track.optString("name", requested));
+            }
+            if (eligible.isEmpty()) {
+                String message = drumPreset
+                    ? "هذا Preset من بنك الطبول. أضف مسارًا instrument=drums ثم اختره."
+                    : "لا يوجد مسار لحني متوافق. أضف مسارًا مثل piano أو strings أو flute.";
+                new AlertDialog.Builder(this).setTitle("لا يوجد مسار مناسب")
+                    .setMessage(message).setPositiveButton("حسنًا", null).show();
+                return;
+            }
+            int[] trackIndices = new int[eligible.size()];
+            for (int i = 0; i < eligible.size(); i++) trackIndices[i] = eligible.get(i);
+            new AlertDialog.Builder(this)
+                .setTitle("تطبيق " + preset.name)
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    try {
+                        JSONObject track = tracks.getJSONObject(trackIndices[which]);
+                        JSONObject selection = new JSONObject();
+                        selection.put("bank", preset.bank);
+                        selection.put("program", preset.program);
+                        selection.put("name", preset.name);
+                        track.put("soundFont", selection);
+                        String updated = rootJson.toString(2);
+                        editor.setText(updated);
+                        prefs.edit().putString("last_score", updated).apply();
+                        toast("تم ربط " + preset.name + " بالمسار. شغّل المقطوعة لسماع الصوت.");
+                    } catch (Exception error) {
+                        toast("تعذر حفظ اختيار Preset في المسار.");
+                    }
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+        } catch (Exception error) {
+            toast("تعذر قراءة المسارات: " + error.getMessage());
+        }
     }
 
     private void importWavSample() {
@@ -967,6 +1090,9 @@ public final class MainActivity extends Activity {
             showTab(1);
             loadSoundFontDemo();
         }), new LinearLayout.LayoutParams(-1, dp(44)));
+        soundFontBox.addView(space(7));
+        soundFontBox.addView(actionButton("استعراض جميع Presets داخل المكتبة", PANEL_2,
+            v -> showSoundFontPresetBrowser()), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("التراخيص والمصادر المفتوحة", PANEL_2,
             v -> showThirdPartyLicenses()), new LinearLayout.LayoutParams(-1, dp(44)));

@@ -16,7 +16,8 @@ public final class SoundFontBank {
     private static final String PREFS = "sokoon_settings";
     private static final String KEY_PATH = "active_soundfont_path";
     private static final String KEY_NAME = "active_soundfont_name";
-    private static final long MAX_BYTES = 250L * 1024L * 1024L;
+    // Keep imports reasonable for mid-range phones; banks stay outside the APK.
+    private static final long MAX_BYTES = 128L * 1024L * 1024L;
 
     private SoundFontBank() {}
 
@@ -57,7 +58,7 @@ public final class SoundFontBank {
             while ((count = input.read(buffer)) != -1) {
                 total += count;
                 if (total > MAX_BYTES)
-                    throw new IllegalArgumentException("حجم مكتبة الصوت يتجاوز 250 MB.");
+                    throw new IllegalArgumentException("حجم مكتبة الصوت يتجاوز 128 MB.");
                 output.write(buffer, 0, count);
             }
             output.flush();

@@ -1,0 +1,139 @@
+package com.sokoon.player;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Locale;
+
+/** Stores optional user-owned SF2/SF3 files outside the APK. */
+public final class SoundFontBank {
+    private static final String PREFS = "sokoon_settings";
+    private static final String KEY_PATH = "active_soundfont_path";
+    private static final String KEY_NAME = "active_soundfont_name";
+    private static final long MAX_BYTES = 250L * 1024L * 1024L;
+
+    private SoundFontBank() {}
+
+    public static File folder(Context context) {
+        File folder = new File(context.getFilesDir(), "soundfonts");
+        if (!folder.exists() && !folder.mkdirs())
+            throw new IllegalStateException("تعذر إنشاء مجلد مكتبات الأصوات.");
+        return folder;
+    }
+
+    public static File importFrom(Context context, Uri uri, String displayName) throws Exception {
+        if (uri == null) throw new IllegalArgumentException("لم يتم اختيار ملف.");
+        String original = displayName == null ? "soundfont.sf2" : displayName.trim();
+        String lower = original.toLowerCase(Locale.ROOT);
+        String extension = lower.endsWith(".sf3") ? ".sf3" :
+            (lower.endsWith(".sf2") ? ".sf2" : "");
+        if (extension.isEmpty())
+            throw new IllegalArgumentException("اختر ملفًا امتداده .sf2 أو .sf3.");
+
+        String base = original.substring(0, original.length() - 4)
+            .toLowerCase(Locale.ROOT)
+            .replaceAll("[^a-z0-9_-]+", "_")
+            .replaceAll("^_+|_+$", "");
+        if (base.isEmpty()) base = "soundfont";
+        if (base.length() > 48) base = base.substring(0, 48);
+
+        File dir = folder(context);
+        File destination = new File(dir, base + extension);
+        File temporary = new File(dir, base + extension + ".importing");
+        File backup = new File(dir, base + extension + ".previous");
+        long total = 0L;
+
+        try (InputStream input = context.getContentResolver().openInputStream(uri);
+             FileOutputStream output = new FileOutputStream(temporary)) {
+            if (input == null) throw new IllegalStateException("تعذر فتح ملف SoundFont.");
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_BYTES)
+                    throw new IllegalArgumentException("حجم مكتبة الصوت يتجاوز 250 MB.");
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+        } catch (Exception error) {
+            //noinspection ResultOfMethodCallIgnored
+            temporary.delete();
+            throw error;
+        }
+
+        if (total < 1024L) {
+            //noinspection ResultOfMethodCallIgnored
+            temporary.delete();
+            throw new IllegalArgumentException("الملف صغير جدًا ولا يبدو SoundFont صالحًا.");
+        }
+        if (backup.exists()) backup.delete();
+        if (destination.exists() && !destination.renameTo(backup)) {
+            temporary.delete();
+            throw new IllegalStateException("تعذر استبدال النسخة السابقة من المكتبة.");
+        }
+        if (!temporary.renameTo(destination)) {
+            if (backup.exists()) backup.renameTo(destination);
+            throw new IllegalStateException("تعذر تثبيت مكتبة الصوت.");
+        }
+        if (backup.exists()) backup.delete();
+        return destination;
+    }
+
+    public static ArrayList<File> list(Context context) {
+        File[] files = folder(context).listFiles(file -> {
+            String name = file.getName().toLowerCase(Locale.ROOT);
+            return file.isFile() && (name.endsWith(".sf2") || name.endsWith(".sf3"));
+        });
+        ArrayList<File> result = new ArrayList<>();
+        if (files != null) result.addAll(Arrays.asList(files));
+        result.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+        return result;
+    }
+
+    public static void setActive(Context context, File file) {
+        if (file == null || !file.isFile())
+            throw new IllegalArgumentException("ملف مكتبة الصوت غير موجود.");
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        prefs.edit().putString(KEY_PATH, file.getAbsolutePath())
+            .putString(KEY_NAME, file.getName()).apply();
+    }
+
+    public static String getActivePath(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String path = prefs.getString(KEY_PATH, "");
+        if (path == null || path.isEmpty()) return null;
+        File file = new File(path);
+        return file.isFile() ? file.getAbsolutePath() : null;
+    }
+
+    public static String getActiveName(Context context) {
+        String path = getActivePath(context);
+        if (path == null) return "المحرك الداخلي فقط";
+        return new File(path).getName();
+    }
+
+    public static void clearActive(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_PATH).remove(KEY_NAME).apply();
+    }
+
+    public static void delete(Context context, File file) {
+        if (file == null) return;
+        String active = getActivePath(context);
+        if (active != null && active.equals(file.getAbsolutePath())) clearActive(context);
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    public static boolean isActive(Context context, File file) {
+        String active = getActivePath(context);
+        return active != null && file != null && active.equals(file.getAbsolutePath());
+    }
+}

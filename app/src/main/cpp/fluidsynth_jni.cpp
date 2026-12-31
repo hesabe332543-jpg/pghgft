@@ -133,10 +133,10 @@ Java_com_sokoon_player_FluidSynthEngine_nativeListPresets(
         const char *rawName = fluid_preset_get_name(preset);
         std::string name = rawName ? rawName : "Unnamed preset";
         for (char &ch : name) {
-            if (ch == '\\t' || ch == '\\r' || ch == '\\n') ch = ' ';
+            if (ch == '|' || ch == '\r' || ch == '\n') ch = ' ';
         }
-        rows.push_back(std::to_string(bank) + "\\t" +
-            std::to_string(program) + "\\t" + name);
+        rows.push_back(std::to_string(bank) + "|" +
+            std::to_string(program) + "|" + name);
     }
 
     jclass stringClass = env->FindClass("java/lang/String");

@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -318,7 +320,9 @@ public final class MainActivity extends Activity {
         add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
         add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
         add(actionButton("تجربة محرك V3 · Dynamic EQ / Mod / Groove / Scale", GOLD, v -> loadAdvancedDemo()), 0, 8);
-        add(actionButton("اختبار مكتبة SoundFont · Piano / Strings / Flute", GOLD, v -> loadSoundFontDemo()), 0, 8);
+        add(actionButton("اختبار مكتبة SoundFont · Piano / Strings / Flute / Drums", GOLD, v -> loadSoundFontDemo()), 0, 8);
+        add(actionButton("دليل إنشاء مقطوعة بالذكاء الاصطناعي", PANEL_2,
+            v -> showAiMusicGuide()), 0, 8);
         add(actionButton("استعراض كل أصوات SF2 وتخصيصها لمسار", PANEL_2,
             v -> showSoundFontPresetBrowser()), 0, 8);
         add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
@@ -428,127 +432,6 @@ public final class MainActivity extends Activity {
                         }
                     }).setNegativeButton("إغلاق", null).show();
             }).setNegativeButton("إغلاق", null).show();
-    }
-
-    private void showSoundFontPresetBrowser() {
-        final String activePath = SoundFontBank.getActivePath(this);
-        if (activePath == null) {
-            toast("فعّل مكتبة SF2 من الإعدادات أولًا.");
-            return;
-        }
-        if (!FluidSynthEngine.isLibraryAvailable()) {
-            toast("محرك FluidSynth الأصلي غير متاح في هذا البناء.");
-            return;
-        }
-        toast("جارٍ قراءة أسماء الآلات والبنوك داخل المكتبة...");
-        exportExecutor.execute(() -> {
-            FluidSynthEngine engine = null;
-            FluidSynthEngine.Preset[] presets = new FluidSynthEngine.Preset[0];
-            String errorMessage = null;
-            try {
-                // Enumerate on a worker thread; never parse a large SF2 on the UI thread.
-                engine = new FluidSynthEngine(activePath, 22050);
-                presets = engine.getPresets();
-                if (presets.length == 0) errorMessage = "لم تعثر المكتبة على Presets قابلة للعرض.";
-            } catch (Exception error) {
-                errorMessage = error.getMessage() == null
-                    ? "تعذر قراءة قائمة الأصوات." : error.getMessage();
-            } finally {
-                if (engine != null) engine.close();
-            }
-            final FluidSynthEngine.Preset[] result = presets;
-            final String failure = errorMessage;
-            runOnUiThread(() -> {
-                if (failure != null) {
-                    new AlertDialog.Builder(this)
-                        .setTitle("تعذر استعراض المكتبة")
-                        .setMessage(failure)
-                        .setPositiveButton("حسنًا", null)
-                        .show();
-                } else {
-                    showSoundFontPresetItems(result);
-                }
-            });
-        });
-    }
-
-    private void showSoundFontPresetItems(FluidSynthEngine.Preset[] presets) {
-        String[] labels = new String[presets.length];
-        for (int i = 0; i < presets.length; i++) {
-            FluidSynthEngine.Preset preset = presets[i];
-            labels[i] = "Bank " + preset.bank + " · Program " + preset.program +
-                "  —  " + preset.name + (preset.bank >= 128 ? "  ·  طبول" : "");
-        }
-        new AlertDialog.Builder(this)
-            .setTitle("أصوات المكتبة · " + presets.length + " Preset")
-            .setMessage("اختر صوتًا ثم حدّد المسار الذي سيستخدمه. يتم اختيار البنك والبرنامج الحقيقيين الموجودين داخل ملف SF2.")
-            .setItems(labels, (dialog, which) ->
-                chooseTrackForSoundFontPreset(presets[which]))
-            .setNegativeButton("إغلاق", null)
-            .show();
-    }
-
-    private void chooseTrackForSoundFontPreset(FluidSynthEngine.Preset preset) {
-        if (editor == null) showTab(1);
-        if (editor == null) {
-            toast("افتح محرر المقطوعات أولًا.");
-            return;
-        }
-        try {
-            JSONObject rootJson = new JSONObject(editor.getText().toString());
-            JSONArray tracks = rootJson.optJSONArray("tracks");
-            if (tracks == null || tracks.length() == 0) {
-                toast("أضف مسارات داخل tracks أولًا.");
-                return;
-            }
-            java.util.ArrayList<Integer> eligible = new java.util.ArrayList<>();
-            java.util.ArrayList<String> labels = new java.util.ArrayList<>();
-            boolean drumPreset = preset.bank >= 128;
-            for (int i = 0; i < tracks.length(); i++) {
-                JSONObject track = tracks.optJSONObject(i);
-                if (track == null) continue;
-                String requested = track.optString("instrument", "synth");
-                String canonical = InstrumentCatalog.canonical(requested);
-                int family = canonical == null ? 10 : InstrumentCatalog.family(canonical);
-                if (family == 30) continue;
-                if (drumPreset != (family == 20)) continue;
-                eligible.add(i);
-                labels.add("المسار " + (i + 1) + " · " +
-                    track.optString("name", requested));
-            }
-            if (eligible.isEmpty()) {
-                String message = drumPreset
-                    ? "هذا Preset من بنك الطبول. أضف مسارًا instrument=drums ثم اختره."
-                    : "لا يوجد مسار لحني متوافق. أضف مسارًا مثل piano أو strings أو flute.";
-                new AlertDialog.Builder(this).setTitle("لا يوجد مسار مناسب")
-                    .setMessage(message).setPositiveButton("حسنًا", null).show();
-                return;
-            }
-            int[] trackIndices = new int[eligible.size()];
-            for (int i = 0; i < eligible.size(); i++) trackIndices[i] = eligible.get(i);
-            new AlertDialog.Builder(this)
-                .setTitle("تطبيق " + preset.name)
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    try {
-                        JSONObject track = tracks.getJSONObject(trackIndices[which]);
-                        JSONObject selection = new JSONObject();
-                        selection.put("bank", preset.bank);
-                        selection.put("program", preset.program);
-                        selection.put("name", preset.name);
-                        track.put("soundFont", selection);
-                        String updated = rootJson.toString(2);
-                        editor.setText(updated);
-                        prefs.edit().putString("last_score", updated).apply();
-                        toast("تم ربط " + preset.name + " بالمسار. شغّل المقطوعة لسماع الصوت.");
-                    } catch (Exception error) {
-                        toast("تعذر حفظ اختيار Preset في المسار.");
-                    }
-                })
-                .setNegativeButton("إلغاء", null)
-                .show();
-        } catch (Exception error) {
-            toast("تعذر قراءة المسارات: " + error.getMessage());
-        }
     }
 
     private void importWavSample() {
@@ -931,18 +814,25 @@ public final class MainActivity extends Activity {
     private void showInstrumentCatalog() {
         StringBuilder rows = new StringBuilder();
         for (String name : InstrumentCatalog.names()) {
-            rows.append(name).append("   ·   ").append(instrumentFamilyLabel(InstrumentCatalog.family(name))).append("\n");
+            rows.append(name).append("   ·   ")
+                .append(instrumentFamilyLabel(InstrumentCatalog.family(name))).append("\n");
         }
         ScrollView scroll = new ScrollView(this);
-        TextView list = text(rows.toString(), 12, TEXT, false);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(PANEL);
+        TextView list = text(rows.toString(), 12, Color.WHITE, false);
         list.setTypeface(Typeface.MONOSPACE);
+        list.setTextColor(Color.WHITE);
+        list.setTextIsSelectable(true);
         list.setPadding(dp(14), dp(12), dp(14), dp(12));
+        list.setBackgroundColor(PANEL);
         scroll.addView(list);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("قاموس الآلات · " + InstrumentCatalog.size())
             .setView(scroll)
             .setPositiveButton("إغلاق", null)
-            .show();
+            .create();
+        showReadableDialog(dialog);
     }
 
     private String instrumentFamilyLabel(int family) {
@@ -1020,19 +910,82 @@ public final class MainActivity extends Activity {
             String content = noticeOutput.toString("UTF-8") +
                 "\n\n---------------- LGPL-2.1 ----------------\n\n" +
                 licenseOutput.toString("UTF-8");
-            TextView licenseText = text(content, 11, TEXT, false);
+            TextView licenseText = text(content, 11, Color.WHITE, false);
+            licenseText.setTextColor(Color.WHITE);
             licenseText.setPadding(dp(14), dp(12), dp(14), dp(12));
             licenseText.setTextIsSelectable(true);
+            licenseText.setBackgroundColor(PANEL);
             ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.setBackgroundColor(PANEL);
             scroll.addView(licenseText);
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("التراخيص والمصادر المفتوحة")
                 .setView(scroll)
                 .setPositiveButton("إغلاق", null)
-                .show();
+                .create();
+            showReadableDialog(dialog);
         } catch (Exception error) {
             toast("تعذر فتح ملفات التراخيص.");
         }
+    }
+
+    private void showAiMusicGuide() {
+        try (InputStream input = getAssets().open("AI_MUSIC_PROMPT_AR.txt");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            String guide = output.toString("UTF-8");
+
+            TextView guideText = text(guide, 12, Color.WHITE, false);
+            guideText.setTextColor(Color.WHITE);
+            guideText.setTextIsSelectable(true);
+            guideText.setPadding(dp(14), dp(12), dp(14), dp(12));
+            guideText.setBackgroundColor(PANEL);
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.setBackgroundColor(PANEL);
+            scroll.addView(guideText);
+
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("دليل إنشاء مقطوعة بالذكاء الاصطناعي")
+                .setView(scroll)
+                .setPositiveButton("نسخ التعليمات", (d, which) -> {
+                    ClipboardManager clipboard =
+                        (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText(
+                            "تعليمات محرك سكون", guide));
+                        toast("تم نسخ التعليمات. الصقها في نموذج الذكاء الاصطناعي.");
+                    } else {
+                        toast("تعذر فتح الحافظة على هذا الهاتف.");
+                    }
+                })
+                .setNegativeButton("إغلاق", null)
+                .create();
+            showReadableDialog(dialog);
+        } catch (Exception error) {
+            toast("تعذر فتح دليل الذكاء الاصطناعي المرفق بالتطبيق.");
+        }
+    }
+
+    private void showReadableDialog(AlertDialog dialog) {
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(PANEL));
+        }
+        TextView title = dialog.findViewById(android.R.id.alertTitle);
+        if (title != null) title.setTextColor(Color.WHITE);
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (message != null) message.setTextColor(Color.WHITE);
+        Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (positive != null) positive.setTextColor(GOLD);
+        Button negative = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (negative != null) negative.setTextColor(GOLD);
+        Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        if (neutral != null) neutral.setTextColor(GOLD);
     }
 
     private void showSettings() {
@@ -1078,7 +1031,7 @@ public final class MainActivity extends Activity {
                 : "المحرك الأصلي غير متاح في هذا البناء؛ سيستمر المحرك الداخلي بالعمل حتى تثبيت نسخة تحتوي FluidSynth.",
             11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
         soundFontBox.addView(text(
-            "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. المكتبات اختيارية وخارج APK؛ الحد 64 MB للمكتبة و128 MB للمجموع، والتغيير يسري على المقطوعة التالية.",
+            "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. نوع الآلة يُختار تلقائيًا من حقل instrument في كود المقطوعة؛ الطبول تحاول استخدام بنك GM 128. الحد 64 MB للمكتبة و128 MB للمجموع.",
             11, MUTED, false));
         soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2", PURPLE,
             v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));
@@ -1086,13 +1039,13 @@ public final class MainActivity extends Activity {
         soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,
             v -> showSoundFontManager()), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("افتح اختبار الأصوات الخمسة", GOLD, v -> {
+        soundFontBox.addView(actionButton("افتح اختبار الآلات والإيقاع", GOLD, v -> {
             showTab(1);
             loadSoundFontDemo();
         }), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("استعراض جميع Presets داخل المكتبة", PANEL_2,
-            v -> showSoundFontPresetBrowser()), new LinearLayout.LayoutParams(-1, dp(44)));
+        soundFontBox.addView(actionButton("تعليمات الذكاء الاصطناعي لإنشاء مقطوعة", PANEL_2,
+            v -> showAiMusicGuide()), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("التراخيص والمصادر المفتوحة", PANEL_2,
             v -> showThirdPartyLicenses()), new LinearLayout.LayoutParams(-1, dp(44)));

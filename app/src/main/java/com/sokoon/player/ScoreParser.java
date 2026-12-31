@@ -64,6 +64,9 @@ public final class ScoreParser {
         public final boolean bass;
         public final boolean kick;
         public final float reverbSend;
+        public final float chorusSend;
+        public final int soundFontBank;
+        public final int soundFontProgram;
         public final float delaySend;
         public final double glideFromHz;
         public final float glideMs;
@@ -89,7 +92,8 @@ public final class ScoreParser {
               double filterEndSeconds, float energyMin, boolean energyResponse,
               AutomationCurve volumeAutomation, AutomationCurve cutoffAutomation,
               ModulationRoute[] modulations, double secondsPerBeat, boolean leadRole,
-              int scaleMask) {
+              int scaleMask, int soundFontBank, int soundFontProgram,
+              float chorusSend) {
             this.instrument = instrument;
             this.note = note;
             this.sampleKey = sampleKey;
@@ -104,6 +108,9 @@ public final class ScoreParser {
             this.bass = bass;
             this.kick = kick;
             this.reverbSend = reverbSend;
+            this.chorusSend = chorusSend;
+            this.soundFontBank = soundFontBank;
+            this.soundFontProgram = soundFontProgram;
             this.delaySend = delaySend;
             this.glideFromHz = glideFromHz;
             this.glideMs = glideMs;
@@ -202,6 +209,9 @@ public final class ScoreParser {
         double volume;
         double pan;
         float reverb;
+        float chorusSend;
+        int soundFontBank;
+        int soundFontProgram = -1;
         float delay;
         float humanizeMs;
         float strumMs;
@@ -492,6 +502,15 @@ public final class ScoreParser {
         config.pan = track.optDouble("pan", 0.0);
         config.reverb = (float)track.optDouble("reverb",
             config.family == 3 || config.family == 4 || config.family == 8 ? 0.08 : 0.0);
+        config.chorusSend = (float)track.optDouble("chorusSend", 0.0);
+        JSONObject soundFontSelection = track.optJSONObject("soundFont");
+        if (soundFontSelection != null) {
+            config.soundFontBank = soundFontSelection.optInt("bank", -1);
+            config.soundFontProgram = soundFontSelection.optInt("program", -1);
+            if (config.soundFontBank < 0 || config.soundFontBank > 16383 ||
+                config.soundFontProgram < 0 || config.soundFontProgram > 127)
+                throw new JSONException("soundFont يحتاج bank من 0 إلى 16383 وprogram من 0 إلى 127.");
+        }
         config.delay = (float)track.optDouble("delay", config.family == 8 ? 0.035 : 0.0);
         config.humanizeMs = (float)track.optDouble("humanizeMs", defaultHumanizeMs);
         config.strumMs = (float)track.optDouble("strumMs", 0.0);
@@ -511,6 +530,7 @@ public final class ScoreParser {
             Double.isNaN(config.pan) || Double.isInfinite(config.pan) ||
             Float.isNaN(config.reverb) || Float.isInfinite(config.reverb) ||
             Float.isNaN(config.delay) || Float.isInfinite(config.delay) ||
+            Float.isNaN(config.chorusSend) || Float.isInfinite(config.chorusSend) ||
             Float.isNaN(config.humanizeMs) || Float.isInfinite(config.humanizeMs) ||
             Float.isNaN(config.strumMs) || Float.isInfinite(config.strumMs) ||
             Float.isNaN(config.glideMs) || Float.isInfinite(config.glideMs) ||
@@ -524,6 +544,8 @@ public final class ScoreParser {
         if (config.reverb < 0 || config.reverb > 0.35f ||
             config.delay < 0 || config.delay > 0.35f)
             throw new JSONException("reverb وdelay يجب أن يكونا بين 0 و0.35.");
+        if (config.chorusSend < 0f || config.chorusSend > 1f)
+            throw new JSONException("chorusSend يجب أن يكون بين 0 و1.");
         if (config.humanizeMs < 0 || config.humanizeMs > 20)
             throw new JSONException("humanizeMs للمسار يجب أن يكون بين 0 و20 ms.");
         if (config.strumMs < 0 || config.strumMs > 35)
@@ -696,7 +718,8 @@ public final class ScoreParser {
                 config.filterToHz, config.filterStartSeconds,
                 config.filterEndSeconds, config.energyMin, config.energyResponse,
                 config.volumeAutomation, config.cutoffAutomation,
-                config.modulations, secondsPerBeat, config.leadRole, eventScaleMask));
+                config.modulations, secondsPerBeat, config.leadRole, eventScaleMask,
+                config.soundFontBank, config.soundFontProgram, config.chorusSend));
             added++;
             if (totalNotesBefore + added > 5000)
                 throw new JSONException("الحد الأقصى هو 5000 نغمة بعد تكرار المقاطع.");

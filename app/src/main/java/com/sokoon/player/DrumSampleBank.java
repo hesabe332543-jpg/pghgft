@@ -17,7 +17,8 @@ final class DrumSampleBank {
         for (ScoreParser.Event event : events) {
             if (InstrumentCatalog.isPercussion(event.instrument)) {
                 for (int variant = 0; variant < 3; variant++)
-                    get(event.instrument, event.note, sampleRate, variant);
+                    for (int layer = 0; layer < 3; layer++)
+                        get(event.instrument, event.note, sampleRate, variant, layer);
             }
         }
     }
@@ -27,13 +28,18 @@ final class DrumSampleBank {
     }
 
     static float[] get(String instrument, String note, int sampleRate, int variant) {
+        return get(instrument, note, sampleRate, variant, 1);
+    }
+
+    static float[] get(String instrument, String note, int sampleRate, int variant, int velocityLayer) {
         String key = keyFor(instrument, note);
         int roundRobin = ((variant % 3) + 3) % 3;
-        String cacheKey = sampleRate + ":" + key + ":" + roundRobin;
+        int layer = Math.max(0, Math.min(2, velocityLayer));
+        String cacheKey = sampleRate + ":" + key + ":" + roundRobin + ":" + layer;
         synchronized (CACHE) {
             float[] sample = CACHE.get(cacheKey);
             if (sample == null) {
-                sample = generate(key, sampleRate, roundRobin);
+                sample = generate(key, sampleRate, roundRobin, layer);
                 CACHE.put(cacheKey, sample);
             }
             return sample;
@@ -106,7 +112,7 @@ final class DrumSampleBank {
         return "percussion";
     }
 
-    private static float[] generate(String kind, int sampleRate, int variant) {
+    private static float[] generate(String kind, int sampleRate, int variant, int velocityLayer) {
         double seconds;
         switch (kind) {
             case "crash": seconds = 1.45; break;
@@ -132,6 +138,7 @@ final class DrumSampleBank {
         double phase = 0.0;
         double phase2 = 0.0;
         double lastNoise = 0.0;
+        double previousOutput = 0.0;
 
         for (int i = 0; i < length; i++) {
             double t = i / (double)sampleRate;
@@ -228,7 +235,15 @@ final class DrumSampleBank {
                     break;
                 }
             }
-            sample[i] = (float)(value * envelope * .82);
+            // The three velocity layers vary transient brightness and body, not only gain.
+            double transient = value - previousOutput;
+            previousOutput = value;
+            double transientMix = velocityLayer == 0 ? 0.035 :
+                (velocityLayer == 1 ? 0.12 : 0.28);
+            double bodyGain = velocityLayer == 0 ? 0.90 :
+                (velocityLayer == 1 ? 1.0 : 1.06);
+            double layered = (value * bodyGain) + transient * transientMix;
+            sample[i] = (float)(layered * envelope * .82);
         }
         return sample;
     }

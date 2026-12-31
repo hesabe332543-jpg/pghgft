@@ -974,8 +974,11 @@ public final class MainActivity extends Activity {
             dialog.getWindow().setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(PANEL));
         }
-        TextView title = dialog.findViewById(android.R.id.alertTitle);
-        if (title != null) title.setTextColor(Color.WHITE);
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        if (titleId != 0) {
+            TextView title = dialog.findViewById(titleId);
+            if (title != null) title.setTextColor(Color.WHITE);
+        }
         TextView message = dialog.findViewById(android.R.id.message);
         if (message != null) message.setTextColor(Color.WHITE);
         Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);

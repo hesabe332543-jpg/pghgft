@@ -745,6 +745,7 @@ public final class AudioEngine {
                 else if (route.target == 4) reverbValue += amount;
             }
             pan = (float)Math.max(-1.0, Math.min(1.0, panValue));
+            pitchSemitones = Math.max(-24.0, Math.min(24.0, pitchSemitones));
             modPitchRatio = Math.pow(2.0, pitchSemitones / 12.0);
             modCutoffMultiplier = Math.pow(2.0, Math.max(-4.0, Math.min(4.0, cutoffOctaves)));
             reverbSend = (float)Math.max(0.0, Math.min(0.35, reverbValue));

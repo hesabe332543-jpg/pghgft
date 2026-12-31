@@ -37,6 +37,18 @@ public final class ScoreParser {
         }
     }
 
+    public static final class ModulationRoute {
+        public final int source; // 1=LFO, 2=velocity, 3=beat phase
+        public final int target; // 1=cutoff, 2=pan, 3=pitch, 4=reverb send
+        public final float amount;
+        public final float rateHz;
+        public final float phaseRadians;
+        ModulationRoute(int source, int target, float amount, float rateHz, float phaseRadians) {
+            this.source = source; this.target = target; this.amount = amount;
+            this.rateHz = rateHz; this.phaseRadians = phaseRadians;
+        }
+    }
+
     public static final class Event {
         public final String instrument;
         public final String note;
@@ -46,6 +58,7 @@ public final class ScoreParser {
         public final double durationSeconds;
         public final float volume;
         public final float pan;
+        public final float velocity;
         public final int trackIndex;
         public final boolean muted;
         public final boolean bass;
@@ -63,14 +76,18 @@ public final class ScoreParser {
         public final boolean energyResponse;
         public final AutomationCurve volumeAutomation;
         public final AutomationCurve cutoffAutomation;
+        public final ModulationRoute[] modulations;
+        public final double secondsPerBeat;
+        public final boolean leadRole;
 
         Event(String instrument, String note, String sampleKey, double frequency, double startSeconds,
-              double durationSeconds, float volume, float pan, int trackIndex,
+              double durationSeconds, float volume, float pan, float velocity, int trackIndex,
               boolean muted, boolean bass, boolean kick, float reverbSend,
               float delaySend, double glideFromHz, float glideMs, int filterMode,
               float filterFromHz, float filterToHz, double filterStartSeconds,
               double filterEndSeconds, float energyMin, boolean energyResponse,
-              AutomationCurve volumeAutomation, AutomationCurve cutoffAutomation) {
+              AutomationCurve volumeAutomation, AutomationCurve cutoffAutomation,
+              ModulationRoute[] modulations, double secondsPerBeat, boolean leadRole) {
             this.instrument = instrument;
             this.note = note;
             this.sampleKey = sampleKey;
@@ -79,6 +96,7 @@ public final class ScoreParser {
             this.durationSeconds = durationSeconds;
             this.volume = volume;
             this.pan = pan;
+            this.velocity = velocity;
             this.trackIndex = trackIndex;
             this.muted = muted;
             this.bass = bass;
@@ -96,6 +114,20 @@ public final class ScoreParser {
             this.energyResponse = energyResponse;
             this.volumeAutomation = volumeAutomation;
             this.cutoffAutomation = cutoffAutomation;
+            this.modulations = modulations == null ? new ModulationRoute[0] : modulations;
+            this.secondsPerBeat = secondsPerBeat;
+            this.leadRole = leadRole;
+        }
+    }
+
+    private static final class ScaleConfig {
+        final int root;
+        final boolean[] allowed = new boolean[12];
+        final boolean enabled;
+        final boolean preserveChromaticFills;
+        ScaleConfig(int root, int[] intervals, boolean enabled, boolean preserveChromaticFills) {
+            this.root = root; this.enabled = enabled; this.preserveChromaticFills = preserveChromaticFills;
+            for (int interval : intervals) allowed[(root + interval + 120) % 12] = true;
         }
     }
 
@@ -168,6 +200,9 @@ public final class ScoreParser {
         boolean energyResponse;
         AutomationCurve volumeAutomation;
         AutomationCurve cutoffAutomation;
+        double[] grooveMap;
+        ModulationRoute[] modulations = new ModulationRoute[0];
+        boolean leadRole;
     }
 
     public static Score parse(String raw) throws JSONException {
@@ -200,6 +235,7 @@ public final class ScoreParser {
         if (defaultTranspose < -24 || defaultTranspose > 24)
             throw new JSONException("transpose يجب أن يكون بين -24 و24 نصف نغمة.");
         JSONObject patterns = root.optJSONObject("patterns");
+        ScaleConfig scale = parseScale(root.optJSONObject("scale"));
 
         List<SectionOccurrence> arrangement = parseArrangement(root, beatsPerBar);
         boolean arranged = !arrangement.isEmpty();
@@ -256,7 +292,7 @@ public final class ScoreParser {
                     if (notes == null) continue;
                     int added = appendNotes(events, notes, config, ti, muted,
                         occurrence.offsetBeat, occurrence.lengthBeats, secondsPerBeat,
-                        chordPositions, previousBassFrequency, totalNotes, maxBeat);
+                        chordPositions, previousBassFrequency, totalNotes, maxBeat, scale);
                     previousBassFrequency = lastBassFrequency(events, ti, previousBassFrequency);
                     notesInTrack += added;
                     totalNotes += added;
@@ -282,7 +318,7 @@ public final class ScoreParser {
                     throw new JSONException("المسار " + (ti + 1) + " لا يحتوي على نغمات.");
                 int added = appendNotes(events, notes, config, ti, muted,
                     0.0, Double.POSITIVE_INFINITY, secondsPerBeat,
-                    chordPositions, previousBassFrequency, totalNotes, maxBeat);
+                    chordPositions, previousBassFrequency, totalNotes, maxBeat, scale);
                 notesInTrack += added;
                 totalNotes += added;
                 for (int i = 0; i < notes.length(); i++) {
@@ -335,12 +371,13 @@ public final class ScoreParser {
                     double beat = fillBeat + hit * 0.25;
                     events.add(new Event(config.instrument, "snare", config.sampleKey, 110.0,
                         beat * secondsPerBeat, 0.16 * secondsPerBeat,
-                        (float)(config.volume * (0.42 + hit * 0.16)), 0f, ti,
+                        (float)(config.volume * (0.42 + hit * 0.16)), 0f, 0.7f, ti,
                         muted, false, false, config.reverb, config.delay,
                         0.0, 0f, config.filterMode, config.filterFromHz,
                         config.filterToHz, config.filterStartSeconds,
                         config.filterEndSeconds, config.energyMin, config.energyResponse,
-                        config.volumeAutomation, config.cutoffAutomation));
+                        config.volumeAutomation, config.cutoffAutomation,
+                        config.modulations, secondsPerBeat, false));
                 }
             }
         }
@@ -401,9 +438,8 @@ public final class ScoreParser {
         TrackSettings config = new TrackSettings();
         String requested = track.optString("instrument", "").toLowerCase(Locale.ROOT).trim();
         config.instrument = InstrumentCatalog.canonical(requested);
-        if (config.instrument == null)
-            throw new JSONException("الآلة غير موجودة في قاموس سكون في المسار " +
-                (trackIndex + 1) + ": " + requested + ".");
+        // Unknown names use a stable synth fallback instead of terminating playback.
+        if (config.instrument == null) config.instrument = "synth";
         config.family = InstrumentCatalog.family(config.instrument);
         config.sampleKey = track.optString("sample", "").trim().toLowerCase(Locale.ROOT);
         if (config.family == 30) {
@@ -426,6 +462,9 @@ public final class ScoreParser {
         config.autoFillEveryBars = track.optInt("autoFillEveryBars", 0);
         config.energyMin = (float)track.optDouble("energyMin", 0.0);
         config.energyResponse = track.optBoolean("energyResponse", false);
+        config.leadRole = track.optBoolean("lead", config.family == 8 || config.family == 10);
+        config.modulations = parseModMatrix(track.optJSONArray("modMatrix"));
+        config.grooveMap = parseGrooveMap(track);
         config.muted = track.optBoolean("mute", false);
         config.solo = track.optBoolean("solo", false);
 
@@ -519,21 +558,28 @@ public final class ScoreParser {
             TrackSettings config, int trackIndex, boolean muted,
             double sectionOffsetBeat, double sectionLengthBeats, double secondsPerBeat,
             Map<Long, Integer> chordPositions, double previousBassFrequency,
-            int totalNotesBefore, double maxBeatBefore) throws JSONException {
+            int totalNotesBefore, double maxBeatBefore, ScaleConfig scale) throws JSONException {
         int added = 0;
         double maxBeat = maxBeatBefore;
         for (int ni = 0; ni < notes.length(); ni++) {
             JSONObject note = notes.getJSONObject(ni);
-            String noteName = note.optString("note", "").trim();
-            if (noteName.isEmpty()) throw new JSONException("اسم النغمة مفقود.");
             boolean percussion = InstrumentCatalog.isPercussion(config.instrument);
             boolean sampledOneShot = config.family == 30;
+            String noteName = note.optString("note", "").trim();
+            if (noteName.isEmpty()) noteName = (percussion || sampledOneShot) ? "hit" : "C4";
             boolean pitchedPercussion = percussion &&
                 noteName.matches("(?i)^[A-G][#b]?-?\\d+$");
-            double frequency = (sampledOneShot || (percussion && !pitchedPercussion))
-                ? 110.0 : noteFrequency(noteName);
-            if (!percussion && config.transpose != 0)
+            double frequency;
+            if (sampledOneShot || (percussion && !pitchedPercussion)) frequency = 110.0;
+            else {
+                try { frequency = noteFrequency(noteName); }
+                catch (JSONException invalidNote) { noteName = "C4"; frequency = noteFrequency("C4"); }
+            }
+            if (!percussion && !sampledOneShot && config.transpose != 0)
                 frequency *= Math.pow(2.0, config.transpose / 12.0);
+            if (!percussion && !sampledOneShot && scale != null && scale.enabled &&
+                !(scale.preserveChromaticFills && note.optBoolean("chromatic", false)))
+                frequency = quantizeToScale(frequency, scale);
 
             double beat = note.optDouble("beat", -1);
             double length = note.optDouble("length", -1);
@@ -560,6 +606,13 @@ public final class ScoreParser {
             long eighthIndex = Math.round(eighthGrid);
             if ((eighthIndex & 1L) == 1L && Math.abs(eighthGrid - eighthIndex) < 0.0001)
                 startSeconds += config.swing * secondsPerBeat * 0.5;
+            if (config.grooveMap != null && percussion &&
+                !isKickName(noteName) && (isHatName(noteName) || isSnareName(noteName))) {
+                double beatInBar = absoluteBeat % Math.max(1, config.grooveMap.length > 16 ? 4 : 4);
+                int step = (int)Math.round(beatInBar * config.grooveMap.length / 4.0);
+                step = Math.floorMod(step, config.grooveMap.length);
+                startSeconds += config.grooveMap[step] * secondsPerBeat;
+            }
             if (config.family == 8 && config.strumMs > 0)
                 startSeconds += chordPosition * config.strumMs / 1000.0;
 
@@ -579,12 +632,13 @@ public final class ScoreParser {
 
             events.add(new Event(config.instrument, noteName.toLowerCase(Locale.ROOT),
                 config.sampleKey, frequency, startSeconds, length * secondsPerBeat,
-                (float)(config.volume * velocity), pan, trackIndex, muted,
+                (float)(config.volume * velocity), pan, (float)velocity, trackIndex, muted,
                 isBass, isKick, config.reverb, config.delay, glideFrom,
                 config.glideMs, config.filterMode, config.filterFromHz,
                 config.filterToHz, config.filterStartSeconds,
                 config.filterEndSeconds, config.energyMin, config.energyResponse,
-                config.volumeAutomation, config.cutoffAutomation));
+                config.volumeAutomation, config.cutoffAutomation,
+                config.modulations, secondsPerBeat, config.leadRole));
             added++;
             if (totalNotesBefore + added > 5000)
                 throw new JSONException("الحد الأقصى هو 5000 نغمة بعد تكرار المقاطع.");
@@ -598,6 +652,122 @@ public final class ScoreParser {
             if (event.trackIndex == trackIndex && event.bass) return event.frequency;
         }
         return fallback;
+    }
+
+    private static boolean isSnareName(String note) {
+        String value = note.toLowerCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return value.equals("snare") || value.equals("clap") || value.equals("rim") ||
+            value.equals("side_stick") || value.equals("ghost_snare");
+    }
+
+    private static double[] parseGrooveMap(JSONObject track) throws JSONException {
+        JSONArray custom = track.optJSONArray("grooveMap");
+        String template = track.optString("groove", "").trim().toLowerCase(Locale.ROOT);
+        if (custom == null && template.isEmpty()) return null;
+        double[] map;
+        if (custom != null) {
+            if (custom.length() != 4 && custom.length() != 8 &&
+                custom.length() != 16 && custom.length() != 32)
+                throw new JSONException("grooveMap يحتاج 4 أو 8 أو 16 أو 32 خطوة.");
+            map = new double[custom.length()];
+            for (int i = 0; i < custom.length(); i++) {
+                double value = custom.optDouble(i, Double.NaN);
+                if (Double.isNaN(value) || Double.isInfinite(value) || value < -0.20 || value > 0.20)
+                    throw new JSONException("كل قيمة في grooveMap يجب أن تكون بين -0.20 و0.20 نبضة.");
+                map[i] = value;
+            }
+            return map;
+        }
+        if (!"mpc".equals(template) && !"drill".equals(template))
+            throw new JSONException("groove يجب أن يكون mpc أو drill أو استخدم grooveMap مخصصًا.");
+        map = new double[16];
+        if ("mpc".equals(template)) {
+            for (int i = 2; i < 16; i += 4) map[i] = 0.105;
+            for (int i = 0; i < 16; i++) if ((i & 3) == 3) map[i] = 0.018;
+        } else {
+            map[2] = 0.055; map[6] = 0.095; map[10] = 0.045; map[14] = 0.11;
+            map[3] = -0.012; map[11] = -0.008;
+        }
+        return map;
+    }
+
+    private static ModulationRoute[] parseModMatrix(JSONArray routes) throws JSONException {
+        if (routes == null) return new ModulationRoute[0];
+        if (routes.length() > 8) throw new JSONException("modMatrix يسمح بثمانية روابط كحد أقصى لكل مسار.");
+        ModulationRoute[] result = new ModulationRoute[routes.length()];
+        for (int i = 0; i < routes.length(); i++) {
+            JSONObject route = routes.getJSONObject(i);
+            String sourceName = route.optString("source", "lfo").toLowerCase(Locale.ROOT);
+            String targetName = route.optString("target", "cutoff").toLowerCase(Locale.ROOT);
+            int source = "lfo".equals(sourceName) ? 1 :
+                ("velocity".equals(sourceName) ? 2 : ("beatphase".equals(sourceName) || "beatPhase".equals(sourceName) ? 3 : 0));
+            int target = "cutoff".equals(targetName) ? 1 :
+                ("pan".equals(targetName) ? 2 : ("pitch".equals(targetName) ? 3 :
+                ("reverb".equals(targetName) || "reverbSend".equals(targetName) ? 4 : 0)));
+            float amount = (float)route.optDouble("amount", 0.0);
+            float rate = (float)route.optDouble("rateHz", 0.2);
+            float phase = (float)Math.toRadians(route.optDouble("phase", 0.0));
+            if (source == 0 || target == 0 || Float.isNaN(amount) || Float.isInfinite(amount) ||
+                Math.abs(amount) > 12f || rate < 0.01f || rate > 8f || phase < -6.284f || phase > 6.284f)
+                throw new JSONException("إعداد modMatrix غير صالح: تحقق من source وtarget وamount وrateHz.");
+            result[i] = new ModulationRoute(source, target, amount, rate, phase);
+        }
+        return result;
+    }
+
+    private static ScaleConfig parseScale(JSONObject scale) throws JSONException {
+        if (scale == null || !scale.optBoolean("enabled", true))
+            return new ScaleConfig(0, new int[]{0,2,4,5,7,9,11}, false, false);
+        String root = scale.optString("root", "C").trim().toUpperCase(Locale.ROOT);
+        int rootPitch = pitchClass(root);
+        String mode = scale.optString("mode", "major").toLowerCase(Locale.ROOT);
+        int[] intervals;
+        switch (mode) {
+            case "major": intervals = new int[]{0,2,4,5,7,9,11}; break;
+            case "minor": case "aeolian": intervals = new int[]{0,2,3,5,7,8,10}; break;
+            case "dorian": intervals = new int[]{0,2,3,5,7,9,10}; break;
+            case "phrygian": intervals = new int[]{0,1,3,5,7,8,10}; break;
+            case "lydian": intervals = new int[]{0,2,4,6,7,9,11}; break;
+            case "mixolydian": intervals = new int[]{0,2,4,5,7,9,10}; break;
+            case "locrian": intervals = new int[]{0,1,3,5,6,8,10}; break;
+            case "pentatonic_major": intervals = new int[]{0,2,4,7,9}; break;
+            case "pentatonic_minor": intervals = new int[]{0,3,5,7,10}; break;
+            default: throw new JSONException("scale.mode غير معروف.");
+        }
+        return new ScaleConfig(rootPitch, intervals, true, scale.optBoolean("preserveChromaticFills", true));
+    }
+
+    private static int pitchClass(String note) throws JSONException {
+        if (note.length() < 1) throw new JSONException("scale.root غير صالح.");
+        char c = note.charAt(0);
+        int pitch;
+        switch (c) {
+            case 'C': pitch = 0; break; case 'D': pitch = 2; break;
+            case 'E': pitch = 4; break; case 'F': pitch = 5; break;
+            case 'G': pitch = 7; break; case 'A': pitch = 9; break;
+            case 'B': pitch = 11; break;
+            default: throw new JSONException("scale.root يجب أن يكون نغمة مثل C أو F#.");
+        }
+        if (note.length() > 1) {
+            if (note.charAt(1) == '#') pitch++;
+            else if (note.charAt(1) == 'B') pitch--;
+            else throw new JSONException("scale.root يجب أن يكون نغمة مثل C أو F#.");
+        }
+        return Math.floorMod(pitch, 12);
+    }
+
+    private static double quantizeToScale(double frequency, ScaleConfig scale) {
+        int midi = (int)Math.round(69.0 + 12.0 * (Math.log(frequency / 440.0) / Math.log(2.0)));
+        int best = midi;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int candidate = midi - 6; candidate <= midi + 6; candidate++) {
+            if (!scale.allowed[Math.floorMod(candidate, 12)]) continue;
+            int distance = Math.abs(candidate - midi);
+            if (distance < bestDistance || (distance == bestDistance && candidate < best)) {
+                best = candidate; bestDistance = distance;
+            }
+        }
+        return 440.0 * Math.pow(2.0, (best - 69) / 12.0);
     }
 
     private static boolean isHatName(String note) {

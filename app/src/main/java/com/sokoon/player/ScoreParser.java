@@ -246,11 +246,13 @@ public final class ScoreParser {
 
         double secondsPerBeat = 60.0 / bpm;
         float defaultHumanizeMs = (float)root.optDouble("humanizeMs", 0.0);
-        if (defaultHumanizeMs < 0 || defaultHumanizeMs > 20)
+        if (Float.isNaN(defaultHumanizeMs) || Float.isInfinite(defaultHumanizeMs) ||
+            defaultHumanizeMs < 0 || defaultHumanizeMs > 20)
             throw new JSONException("humanizeMs يجب أن يكون بين 0 و20 ms.");
         double defaultSwing = root.optDouble("swing", 0.0);
         int defaultTranspose = root.optInt("transpose", 0);
-        if (defaultSwing < 0 || defaultSwing > 0.45)
+        if (Double.isNaN(defaultSwing) || Double.isInfinite(defaultSwing) ||
+            defaultSwing < 0 || defaultSwing > 0.45)
             throw new JSONException("swing يجب أن يكون بين 0 و0.45.");
         if (defaultTranspose < -24 || defaultTranspose > 24)
             throw new JSONException("transpose يجب أن يكون بين -24 و24 نصف نغمة.");
@@ -286,12 +288,16 @@ public final class ScoreParser {
         float dynamicSubBassGain = dynamicEq == null ? 0.58f : (float)dynamicEq.optDouble("subBassGain", 0.58);
         int dynamicEqReleaseMs = dynamicEq == null ? 180 : dynamicEq.optInt("releaseMs", 180);
         float dynamicLowMidCutHz = dynamicEq == null ? 180f : (float)dynamicEq.optDouble("lowMidCutHz", 180);
-        if (dynamicMaskGain < 0.5f || dynamicMaskGain > 1.0f ||
+        if (Float.isNaN(dynamicMaskGain) || Float.isInfinite(dynamicMaskGain) ||
+            Float.isNaN(dynamicSubBassGain) || Float.isInfinite(dynamicSubBassGain) ||
+            Float.isNaN(dynamicLowMidCutHz) || Float.isInfinite(dynamicLowMidCutHz) ||
+            dynamicMaskGain < 0.5f || dynamicMaskGain > 1.0f ||
             dynamicSubBassGain < 0.25f || dynamicSubBassGain > 1.0f ||
             dynamicEqReleaseMs < 40 || dynamicEqReleaseMs > 600 ||
             dynamicLowMidCutHz < 80f || dynamicLowMidCutHz > 600f)
             throw new JSONException("إعدادات dynamicEq خارج الحدود المسموحة.");
-        if (sidechainBassGain < 0.25f || sidechainBassGain > 1.0f)
+        if (Float.isNaN(sidechainBassGain) || Float.isInfinite(sidechainBassGain) ||
+            sidechainBassGain < 0.25f || sidechainBassGain > 1.0f)
             throw new JSONException("sidechain.bassGain يجب أن يكون بين 0.25 و1.");
         if (sidechainReleaseMs < 40 || sidechainReleaseMs > 400)
             throw new JSONException("sidechain.releaseMs يجب أن يكون بين 40 و400 ms.");
@@ -501,6 +507,16 @@ public final class ScoreParser {
         config.muted = track.optBoolean("mute", false);
         config.solo = track.optBoolean("solo", false);
 
+        if (Double.isNaN(config.volume) || Double.isInfinite(config.volume) ||
+            Double.isNaN(config.pan) || Double.isInfinite(config.pan) ||
+            Float.isNaN(config.reverb) || Float.isInfinite(config.reverb) ||
+            Float.isNaN(config.delay) || Float.isInfinite(config.delay) ||
+            Float.isNaN(config.humanizeMs) || Float.isInfinite(config.humanizeMs) ||
+            Float.isNaN(config.strumMs) || Float.isInfinite(config.strumMs) ||
+            Float.isNaN(config.glideMs) || Float.isInfinite(config.glideMs) ||
+            Double.isNaN(config.swing) || Double.isInfinite(config.swing) ||
+            Float.isNaN(config.energyMin) || Float.isInfinite(config.energyMin))
+            throw new JSONException("إعدادات المسار تحتوي قيمة رقمية غير صالحة.");
         if (config.volume < 0 || config.volume > 1)
             throw new JSONException("قيمة volume يجب أن تكون بين 0 و1.");
         if (config.pan < -1 || config.pan > 1)
@@ -548,7 +564,11 @@ public final class ScoreParser {
             config.filterToHz = (float)filter.optDouble("toHz", 12000);
             double startBeat = filter.optDouble("startBeat", 0);
             double endBeat = filter.optDouble("endBeat", 0);
-            if (config.filterFromHz < 40 || config.filterFromHz > 18000 ||
+            if (Float.isNaN(config.filterFromHz) || Float.isInfinite(config.filterFromHz) ||
+                Float.isNaN(config.filterToHz) || Float.isInfinite(config.filterToHz) ||
+                Double.isNaN(startBeat) || Double.isInfinite(startBeat) ||
+                Double.isNaN(endBeat) || Double.isInfinite(endBeat) ||
+                config.filterFromHz < 40 || config.filterFromHz > 18000 ||
                 config.filterToHz < 40 || config.filterToHz > 18000 ||
                 startBeat < 0 || endBeat < startBeat || endBeat > 2048)
                 throw new JSONException("قيم فلتر المسار غير صالحة. تحقق من cutoff وstartBeat وendBeat.");
@@ -577,7 +597,8 @@ public final class ScoreParser {
             JSONObject point = points.getJSONObject(i);
             double beat = point.optDouble("beat", -1);
             double value = point.optDouble("value", Double.NaN);
-            if (beat < 0 || beat <= previousBeat || Double.isNaN(value) ||
+            if (Double.isNaN(beat) || Double.isInfinite(beat) ||
+                beat < 0 || beat <= previousBeat || Double.isNaN(value) ||
                 Double.isInfinite(value) || value < min || value > max)
                 throw new JSONException("نقاط " + label + " غير مرتبة أو تحتوي قيمة خارج المجال.");
             previousBeat = beat;
@@ -627,7 +648,9 @@ public final class ScoreParser {
 
             double velocity = note.optDouble("velocity", 1.0);
             double panValue = note.has("pan") ? note.optDouble("pan", config.pan) : config.pan;
-            if (velocity < 0 || velocity > 1 || panValue < -1 || panValue > 1)
+            if (Double.isNaN(velocity) || Double.isInfinite(velocity) ||
+                Double.isNaN(panValue) || Double.isInfinite(panValue) ||
+                velocity < 0 || velocity > 1 || panValue < -1 || panValue > 1)
                 throw new JSONException("velocity يجب أن يكون بين 0 و1 وpan بين -1 و1.");
 
             double absoluteBeat = sectionOffsetBeat + beat;

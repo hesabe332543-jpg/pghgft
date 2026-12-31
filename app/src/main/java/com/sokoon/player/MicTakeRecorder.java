@@ -36,8 +36,8 @@ public final class MicTakeRecorder {
 
     private volatile boolean active = false;
     private volatile boolean recording = false;
-    private AudioRecord recorder;
-    private Thread worker;
+    private volatile AudioRecord recorder;
+    private volatile Thread worker;
 
     public synchronized boolean isRecording() { return active; }
 

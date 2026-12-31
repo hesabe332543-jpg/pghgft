@@ -242,6 +242,87 @@ public final class InstrumentCatalog {
         return value == null ? 10 : value;
     }
 
+    /** Zero-based General MIDI program used by the optional SoundFont renderer. */
+    public static int gmProgram(String instrument) {
+        String name = canonical(instrument);
+        if (name == null) name = "synth";
+        switch (name) {
+            case "electric_piano": case "rhodes": return 4;
+            case "wurlitzer": case "wurli": return 5;
+            case "clavinet": case "electric_clavinet": return 7;
+            case "celesta": return 8;
+            case "glockenspiel": return 9;
+            case "music_box": return 10;
+            case "vibraphone": return 11;
+            case "marimba": case "kalimba": return 12;
+            case "xylophone": return 13;
+            case "tubular_bells": case "church_bells": return 14;
+            case "drawbar_organ": case "hammond_organ": case "electric_organ": return 16;
+            case "percussive_organ": return 17;
+            case "church_organ": case "pipe_organ": return 19;
+            case "accordion": case "bandoneon": case "concertina": return 21;
+            case "harmonica": case "mouth_organ": return 22;
+            case "steel_string_guitar": case "acoustic_guitar": return 25;
+            case "electric_guitar": return 27;
+            case "muted_guitar": return 28;
+            case "overdrive_guitar": return 29;
+            case "distortion_guitar": return 30;
+            case "banjo": case "five_string_banjo": return 105;
+            case "sitar": case "surbahar": return 104;
+            case "koto": case "guzheng": return 107;
+            case "harp": case "pedal_harp": case "lever_harp": return 46;
+            case "violin": case "fiddle": return 40;
+            case "viola": return 41;
+            case "cello": case "violoncello": return 42;
+            case "double_bass": case "contrabass": return 43;
+            case "tremolo_strings": return 44;
+            case "pizzicato_strings": case "pizzicato": return 45;
+            case "string_ensemble": case "string_section": case "orchestral_strings": return 48;
+            case "choir": case "voice": case "vocal_hum": return 52;
+            case "trumpet": case "cornet": return 56;
+            case "trombone": case "bass_trombone": return 57;
+            case "tuba": case "euphonium": return 58;
+            case "french_horn": case "horn": return 60;
+            case "saxophone": case "alto_sax": return 65;
+            case "tenor_sax": return 66;
+            case "baritone_sax": return 67;
+            case "oboe": return 68;
+            case "english_horn": return 69;
+            case "bassoon": return 70;
+            case "clarinet": return 71;
+            case "piccolo": return 72;
+            case "flute": case "concert_flute": return 73;
+            case "recorder": return 74;
+            case "pan_flute": case "panpipes": return 75;
+            case "shakuhachi": return 77;
+            case "ocarina": return 79;
+            case "synth": case "synth_lead": case "lead_synth": return 81;
+            case "synth_pad": case "warm_pad": case "ambient_pad": return 89;
+            case "choir_pad": case "vocal_pad": return 91;
+            case "acoustic_bass": case "upright_bass": return 32;
+            case "electric_bass": case "bass_guitar": return 33;
+            case "fretless_bass": return 35;
+            case "synth_bass": case "sub_bass": return 38;
+            default:
+                switch (family(name)) {
+                    case 1: return 0;
+                    case 2: return 40;
+                    case 3: return 73;
+                    case 4: return 11;
+                    case 5: return 71;
+                    case 6: return 32;
+                    case 7: return 16;
+                    case 8: return 24;
+                    case 9: return 56;
+                    case 10: return 81;
+                    case 11: return 4;
+                    case 12: return 21;
+                    case 15: return 52;
+                    default: return 0;
+                }
+        }
+    }
+
     public static int size() {
         return FAMILY.size();
     }

@@ -568,7 +568,7 @@ public final class AudioEngine {
         }
 
         static boolean usesSoundFont(ScoreParser.Score score) {
-            if (score == null) return false;
+            if (score == null || !FluidSynthEngine.isLibraryAvailable()) return false;
             for (ScoreParser.Event event : score.events) {
                 if (midiChannelForTrack(event.trackIndex) >= 0 &&
                     canUseSoundFont(score, event)) return true;

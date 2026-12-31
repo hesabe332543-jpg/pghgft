@@ -420,7 +420,7 @@
         },
         {
           "source": "velocity",
-          "target": "reverb",
+          "target": "reverbSend",
           "amount": 0.11,
           "rateHz": 0.2,
           "phase": 0

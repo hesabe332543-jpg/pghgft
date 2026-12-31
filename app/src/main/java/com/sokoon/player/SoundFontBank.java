@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,7 +39,7 @@ public final class SoundFontBank {
 
         String base = original.substring(0, original.length() - 4)
             .toLowerCase(Locale.ROOT)
-            .replaceAll("[^a-z0-9_-]+", "_")
+            .replaceAll("[^\\p{L}\\p{N}_-]+", "_")
             .replaceAll("^_+|_+$", "");
         if (base.isEmpty()) base = "soundfont";
         if (base.length() > 48) base = base.substring(0, 48);
@@ -71,6 +72,24 @@ public final class SoundFontBank {
             //noinspection ResultOfMethodCallIgnored
             temporary.delete();
             throw new IllegalArgumentException("الملف صغير جدًا ولا يبدو SoundFont صالحًا.");
+        }
+
+        // A standard SF2 bank is a RIFF container with the "sfbk" form type.
+        byte[] header = new byte[12];
+        int headerBytes;
+        try (FileInputStream check = new FileInputStream(temporary)) {
+            headerBytes = check.read(header);
+        } catch (Exception error) {
+            temporary.delete();
+            throw error;
+        }
+        boolean validHeader = headerBytes == 12 &&
+            header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F' &&
+            header[8] == 's' && header[9] == 'f' && header[10] == 'b' && header[11] == 'k';
+        if (!validHeader) {
+            //noinspection ResultOfMethodCallIgnored
+            temporary.delete();
+            throw new IllegalArgumentException("الملف ليس SoundFont 2 صحيحًا (RIFF/sfbk).");
         }
         if (backup.exists()) backup.delete();
         if (destination.exists() && !destination.renameTo(backup)) {

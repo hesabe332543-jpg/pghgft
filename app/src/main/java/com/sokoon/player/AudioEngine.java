@@ -585,6 +585,7 @@ public final class AudioEngine {
             if (event.muted || event.volume <= 0.00001f || family == 20 || family == 30 ||
                 event.glideMs > 0f || event.filterMode != 0 ||
                 event.volumeAutomation != null || event.cutoffAutomation != null ||
+                event.reverbSend > 0.00001f || event.delaySend > 0.00001f ||
                 (event.modulations != null && event.modulations.length > 0))
                 return false;
             if (score.sidechainEnabled && (event.bass || event.kick)) return false;
@@ -666,10 +667,14 @@ public final class AudioEngine {
                 int channel = midiChannelForTrack(event.trackIndex);
                 int key = midiKeyForEvent(event, transposeRatio);
                 float energyGain = event.energyResponse ? (0.55f + 0.45f * energy) : 1.0f;
+                // event.volume already includes note velocity; keep velocity
+                // for SoundFont layer selection without multiplying it twice.
+                float trackGain = event.velocity > 0.0001f
+                    ? event.volume / event.velocity : event.volume;
                 boolean started = channel >= 0 && soundFontEngine.noteOn(channel,
                     InstrumentCatalog.gmProgram(event.instrument), key,
                     Math.max(1, Math.min(127, Math.round(event.velocity * 127f))),
-                    Math.max(0f, Math.min(1f, event.volume * energyGain)), event.pan);
+                    Math.max(0f, Math.min(1f, trackGain * energyGain)), event.pan);
                 if (started) {
                     soundFontPitchByEvent[eventIndex] = key;
                     soundFontChannelByEvent[eventIndex] = channel;

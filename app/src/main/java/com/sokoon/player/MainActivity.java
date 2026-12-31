@@ -887,7 +887,7 @@ public final class MainActivity extends Activity {
             11, MUTED, false));
         soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2 / SF3", PURPLE,
             v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));
-        add(space(7));
+        soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,
             v -> showSoundFontManager()), new LinearLayout.LayoutParams(-1, dp(44)));
         add(soundFontBox, 0, 12);

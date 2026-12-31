@@ -568,7 +568,10 @@ public final class AudioEngine {
             this.velocity = event.velocity;
             this.secondsPerBeat = event.secondsPerBeat;
             this.modulations = event.modulations;
-            this.baseReverbSend = event.reverbSend;
+            this.baseReverbSend = (event.kick || event.bass) ? 0.0 : event.reverbSend;
+            this.modPitchRatio = 1.0;
+            this.modCutoffMultiplier = 1.0;
+            this.dynamicMaskLowState = 0.0;
             this.serial = serial;
             this.family = InstrumentCatalog.family(event.instrument);
             this.isBass = event.bass;

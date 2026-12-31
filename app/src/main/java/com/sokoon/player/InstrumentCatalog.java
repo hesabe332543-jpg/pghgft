@@ -271,6 +271,7 @@ public final class InstrumentCatalog {
             case "banjo": case "five_string_banjo": return 105;
             case "sitar": case "surbahar": return 104;
             case "koto": case "guzheng": return 107;
+            case "qanun": case "kanun": return 15;
             case "harp": case "pedal_harp": case "lever_harp": return 46;
             case "violin": case "fiddle": return 40;
             case "viola": return 41;
@@ -292,6 +293,7 @@ public final class InstrumentCatalog {
             case "bassoon": return 70;
             case "clarinet": return 71;
             case "piccolo": return 72;
+            case "ney": case "nai": case "bansuri": return 75;
             case "flute": case "concert_flute": return 73;
             case "recorder": return 74;
             case "pan_flute": case "panpipes": return 75;

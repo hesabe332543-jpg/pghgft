@@ -34,7 +34,7 @@ public final class FluidSynthEngine implements AutoCloseable {
         if (loadedId < 0) {
             close();
             throw new IllegalArgumentException(
-                "تعذر تحميل SoundFont. تأكد أن الملف SF2 أو SF3 سليم وأنه غير تالف.");
+                "تعذر تحميل SoundFont. تأكد أن ملف SF2 سليم وغير تالف.");
         }
         soundFontId = loadedId;
     }

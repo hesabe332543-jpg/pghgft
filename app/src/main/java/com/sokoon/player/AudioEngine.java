@@ -19,6 +19,7 @@ public final class AudioEngine {
     public interface Listener {
         void onFinished();
         default void onError(String message) {}
+        default void onWarning(String message) {}
     }
 
     static final int SAMPLE_RATE = 44100;
@@ -138,6 +139,10 @@ public final class AudioEngine {
             // Build and preload the mixer on the audio worker, never on the UI thread.
             mixer = new Mixer(score, SAMPLE_RATE, soundFontPath);
             activeMixer = mixer;
+            if (mixer.getSoundFontWarning() != null) {
+                Listener callback = listener;
+                if (callback != null) callback.onWarning(mixer.getSoundFontWarning());
+            }
             local.play();
             while (running.get()) {
                 if (paused) {
@@ -228,6 +233,7 @@ public final class AudioEngine {
         private final ScoreParser.Score score;
         private final int sampleRate;
         private final FluidSynthEngine soundFontEngine;
+        private final String soundFontWarning;
         private final int[] soundFontPitchByEvent;
         private final int[] soundFontChannelByEvent;
         private final SoundFontNoteOff[] soundFontNoteOffs;
@@ -270,8 +276,19 @@ public final class AudioEngine {
         Mixer(ScoreParser.Score score, int sampleRate, String soundFontPath) {
             this.score = score;
             this.sampleRate = sampleRate;
-            this.soundFontEngine = soundFontPath == null || soundFontPath.trim().isEmpty() ||
-                !usesSoundFont(score) ? null : new FluidSynthEngine(soundFontPath, sampleRate);
+            FluidSynthEngine loadedSoundFont = null;
+            String loadWarning = null;
+            if (soundFontPath != null && !soundFontPath.trim().isEmpty() && usesSoundFont(score)) {
+                try {
+                    loadedSoundFont = new FluidSynthEngine(soundFontPath, sampleRate);
+                } catch (RuntimeException error) {
+                    loadWarning = "تعذر تحميل مكتبة SoundFont (" +
+                        (error.getMessage() == null ? "ملف غير صالح" : error.getMessage()) +
+                        "). تم الرجوع تلقائيًا إلى محرك سكون الداخلي.";
+                }
+            }
+            this.soundFontEngine = loadedSoundFont;
+            this.soundFontWarning = loadWarning;
             this.framesPerBar = Math.max(1L, Math.round((60.0 / score.bpm) * score.beatsPerBar * sampleRate));
             for (java.util.Map.Entry<String, Double> cue : score.cuePoints.entrySet())
                 cueFrames.put(cue.getKey(), Math.max(0L, Math.round(cue.getValue() * 60.0 / score.bpm * sampleRate)));
@@ -618,6 +635,8 @@ public final class AudioEngine {
             }
             return Math.max(0, Math.min(127, best));
         }
+
+        String getSoundFontWarning() { return soundFontWarning; }
 
         void close() {
             if (soundFontEngine != null) soundFontEngine.close();

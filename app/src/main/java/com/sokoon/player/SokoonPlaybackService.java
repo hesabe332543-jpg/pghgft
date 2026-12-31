@@ -73,6 +73,7 @@ public final class SokoonPlaybackService extends Service {
                         engine.setVolume(volume);
                         engine.setEnergy(energy);
                         engine.setLiveTranspose(transpose);
+                        engine.setSoundFontPath(SoundFontBank.getActivePath(this));
                         engine.play(score);
                     }
                     mainHandler.post(() -> {

@@ -77,7 +77,7 @@ Java_com_sokoon_player_FluidSynthEngine_nativeLoadSoundFont(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_sokoon_player_FluidSynthEngine_nativeNoteOn(
     JNIEnv *, jclass, jlong handle, jint soundFontId, jint channel, jint program,
-    jint key, jint velocity, jfloat volume, jfloat pan) {
+    jint key, jint velocity, jfloat volume, jfloat pan, jfloat reverbSend) {
     NativeFluid *state = fromHandle(handle);
     if (!state || !state->synth || soundFontId < 0 ||
         channel < 0 || channel > 15 || key < 0 || key > 127) return JNI_FALSE;
@@ -86,8 +86,11 @@ Java_com_sokoon_player_FluidSynthEngine_nativeNoteOn(
     if (selected != 0) return JNI_FALSE;
     const int midiVolume = std::max(0, std::min(127, (int)(volume * 127.0f + 0.5f)));
     const int midiPan = std::max(0, std::min(127, (int)(64.0f + pan * 63.0f + 0.5f)));
+    const int midiReverb = std::max(0, std::min(127,
+        (int)(std::max(0.0f, std::min(0.35f, reverbSend)) * (127.0f / 0.35f) + 0.5f)));
     fluid_synth_cc(state->synth, channel, 7, midiVolume);
     fluid_synth_cc(state->synth, channel, 10, midiPan);
+    fluid_synth_cc(state->synth, channel, 91, midiReverb);
     return fluid_synth_noteon(state->synth, channel, key,
         std::max(1, std::min(127, (int)velocity))) == 0 ? JNI_TRUE : JNI_FALSE;
 }

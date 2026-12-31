@@ -259,8 +259,11 @@ public final class AudioEngine {
         boolean requestCue(String name) {
             Long target = cueFrames.get(name);
             if (target == null) return false;
+            long applyAt = ((framePosition / framesPerBar) + 1L) * framesPerBar;
+            long durationFrames = Math.round(score.durationSeconds * sampleRate);
+            if (applyAt >= durationFrames) return false;
             pendingCueTargetFrame = target;
-            pendingCueApplyFrame = ((framePosition / framesPerBar) + 1L) * framesPerBar;
+            pendingCueApplyFrame = applyAt;
             return true;
         }
 

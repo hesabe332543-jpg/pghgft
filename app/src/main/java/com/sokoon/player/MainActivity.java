@@ -323,8 +323,6 @@ public final class MainActivity extends Activity {
         add(actionButton("اختبار مكتبة SoundFont · Piano / Strings / Flute / Drums", GOLD, v -> loadSoundFontDemo()), 0, 8);
         add(actionButton("دليل إنشاء مقطوعة بالذكاء الاصطناعي", PANEL_2,
             v -> showAiMusicGuide()), 0, 8);
-        add(actionButton("استعراض كل أصوات SF2 وتخصيصها لمسار", PANEL_2,
-            v -> showSoundFontPresetBrowser()), 0, 8);
         add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
         add(actionButton("مقارنة A/B · حفظ ومقارنة نسختين", PANEL_2, v -> showABControls()), 0, 8);
         add(actionButton("تسجيل صوت فوق الإيقاع · عد 4 نبضات", GOLD, v -> toggleVocalTake()), 0, 8);

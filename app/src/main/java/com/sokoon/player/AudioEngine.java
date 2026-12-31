@@ -211,6 +211,11 @@ public final class AudioEngine {
         private double limiterGain = 1.0;
         private double duckGain = 1.0;
         private final double duckReleaseCoefficient;
+        private double maskDuckGain = 1.0;
+        private double subBassDuckGain = 1.0;
+        private long maskHoldFrames = 0;
+        private long subBassHoldFrames = 0;
+        private final double dynamicEqReleaseCoefficient;
         private final float[] fxLeft;
         private final float[] fxRight;
         private final int fxDelayLeft;
@@ -233,6 +238,9 @@ public final class AudioEngine {
                 cueFrames.put(cue.getKey(), Math.max(0L, Math.round(cue.getValue() * 60.0 / score.bpm * sampleRate)));
             this.duckReleaseCoefficient = score.sidechainEnabled
                 ? 1.0 - Math.exp(-1.0 / (Math.max(1, score.sidechainReleaseMs) * sampleRate / 1000.0))
+                : 1.0;
+            this.dynamicEqReleaseCoefficient = score.dynamicEqEnabled
+                ? 1.0 - Math.exp(-1.0 / (Math.max(1, score.dynamicEqReleaseMs) * sampleRate / 1000.0))
                 : 1.0;
             int fxSize = Math.max(256, (int)(sampleRate * 0.22));
             this.fxLeft = new float[fxSize];
@@ -361,14 +369,17 @@ public final class AudioEngine {
                     for (Voice voice : voices) {
                         if (!voice.active) continue;
                         float sample = voice.nextSample(sampleRate, transposeRatio);
+                        if (score.dynamicEqEnabled && voice.maskable)
+                            sample = voice.applyDynamicMask(sample, maskDuckGain, score.dynamicLowMidCutHz, sampleRate);
                         double voiceGain = (score.sidechainEnabled && voice.isBass) ? duckGain : 1.0;
+                        if (score.dynamicEqEnabled && voice.isSubBass) voiceGain *= subBassDuckGain;
                         if (voice.energyResponse) voiceGain *= 0.55 + 0.45 * energy;
                         double leftPan = voice.pan > 0 ? 1.0 - voice.pan : 1.0;
                         double rightPan = voice.pan < 0 ? 1.0 + voice.pan : 1.0;
                         left += sample * leftPan * voiceGain;
                         right += sample * rightPan * voiceGain;
 
-                        double send = voice.reverbSend * 0.55 + voice.delaySend;
+                                    double send = voice.reverbSend * 0.55 + voice.delaySend;
                         if (send > 0.0) {
                             sendLeft += sample * leftPan * send * voiceGain;
                             sendRight += sample * rightPan * send * voiceGain;
@@ -394,6 +405,18 @@ public final class AudioEngine {
                     if (score.sidechainEnabled && duckGain < 0.99999) {
                         duckGain += (1.0 - duckGain) * duckReleaseCoefficient;
                         if (duckGain > 0.99999) duckGain = 1.0;
+                    }
+                    if (score.dynamicEqEnabled) {
+                        if (maskHoldFrames > 0) maskHoldFrames--;
+                        else if (maskDuckGain < 0.99999) {
+                            maskDuckGain += (1.0 - maskDuckGain) * dynamicEqReleaseCoefficient;
+                            if (maskDuckGain > 0.99999) maskDuckGain = 1.0;
+                        }
+                        if (subBassHoldFrames > 0) subBassHoldFrames--;
+                        else if (subBassDuckGain < 0.99999) {
+                            subBassDuckGain += (1.0 - subBassDuckGain) * dynamicEqReleaseCoefficient;
+                            if (subBassDuckGain > 0.99999) subBassDuckGain = 1.0;
+                        }
                     }
 
                     double outputPeak = Math.max(Math.abs(left), Math.abs(right)) *
@@ -422,9 +445,18 @@ public final class AudioEngine {
         }
 
         private void startVoice(ScoreParser.Event event, float energy) {
-            if (event.muted || event.energyMin > energy) return;
+            if (event.muted || event.volume <= 0.00001f || event.energyMin > energy) return;
             if (score.sidechainEnabled && event.kick)
                 duckGain = Math.min(duckGain, score.sidechainBassGain);
+            if (score.dynamicEqEnabled && event.leadRole) {
+                maskDuckGain = Math.min(maskDuckGain, score.dynamicMaskGain);
+                maskHoldFrames = Math.max(maskHoldFrames,
+                    Math.max(1L, (long)(event.durationSeconds * sampleRate)));
+            }
+            if (score.dynamicEqEnabled && event.kick) {
+                subBassDuckGain = Math.min(subBassDuckGain, score.dynamicSubBassGain);
+                subBassHoldFrames = Math.max(subBassHoldFrames, sampleRate / 8L);
+            }
             Voice selected = null;
             for (Voice voice : voices) {
                 if (!voice.active) { selected = voice; break; }
@@ -456,7 +488,18 @@ public final class AudioEngine {
         long serial;
         int family;
         boolean isBass;
+        boolean isSubBass;
+        boolean maskable;
         boolean energyResponse;
+        float velocity;
+        double secondsPerBeat;
+        ScoreParser.ModulationRoute[] modulations;
+        double baseReverbSend;
+        double modPitchRatio = 1.0;
+        double modCutoffMultiplier = 1.0;
+        double dynamicMaskLowState;
+        float[] oneShotSecondary;
+        double oneShotBlend;
         ScoreParser.AutomationCurve volumeAutomation;
         ScoreParser.AutomationCurve cutoffAutomation;
         float reverbSend;
@@ -482,9 +525,15 @@ public final class AudioEngine {
             this.active = true;
             this.pan = event.pan;
             this.eventVolume = event.volume;
+            this.velocity = event.velocity;
+            this.secondsPerBeat = event.secondsPerBeat;
+            this.modulations = event.modulations;
+            this.baseReverbSend = event.reverbSend;
             this.serial = serial;
             this.family = InstrumentCatalog.family(event.instrument);
             this.isBass = event.bass;
+            this.isSubBass = event.bass && event.frequency <= 120.0;
+            this.maskable = family == 2 || family == 7 || family == 15;
             this.energyResponse = event.energyResponse;
             this.volumeAutomation = event.volumeAutomation;
             this.cutoffAutomation = event.cutoffAutomation;
@@ -494,8 +543,14 @@ public final class AudioEngine {
             this.glideFrames = event.glideFromHz > 0.0 && event.glideMs > 0f
                 ? Math.max(1L, (long)(event.glideMs * sampleRate / 1000.0)) : 0L;
             this.filterMode = event.filterMode;
-            this.filterStartAlpha = 1.0 - Math.exp(-2.0 * Math.PI * event.filterFromHz / sampleRate);
-            this.filterEndAlpha = 1.0 - Math.exp(-2.0 * Math.PI * event.filterToHz / sampleRate);
+            boolean hasCutoffMod = false;
+            for (ScoreParser.ModulationRoute route : event.modulations)
+                if (route.target == 1) { hasCutoffMod = true; break; }
+            if (hasCutoffMod && this.filterMode == 0) this.filterMode = 1;
+            float initialCutoff = hasCutoffMod && event.filterMode == 0 ? 12000f : event.filterFromHz;
+            float endingCutoff = hasCutoffMod && event.filterMode == 0 ? 12000f : event.filterToHz;
+            this.filterStartAlpha = 1.0 - Math.exp(-2.0 * Math.PI * initialCutoff / sampleRate);
+            this.filterEndAlpha = 1.0 - Math.exp(-2.0 * Math.PI * endingCutoff / sampleRate);
             this.filterStartSeconds = event.filterStartSeconds;
             this.filterEndSeconds = event.filterEndSeconds;
             this.filterState = 0.0;
@@ -506,14 +561,28 @@ public final class AudioEngine {
             this.baseHz = event.frequency;
             this.randomState = ((long)(event.frequency * 997.0) ^ serial) + 0x1234abcdL;
             if (family >= 20) {
-                oneShot = family == 30
-                    ? SampleWavBank.get(event.sampleKey, sampleRate)
-                    : DrumSampleBank.get(event.instrument, event.note, sampleRate, (int)(serial % 3));
+                oneShotSecondary = null;
+                oneShotBlend = 0.0;
+                if (family == 30) {
+                    oneShot = SampleWavBank.get(event.sampleKey, sampleRate);
+                } else {
+                    double layerPosition = Math.max(0.0, Math.min(1.0, event.velocity)) * 2.0;
+                    int lowerLayer = Math.min(2, (int)Math.floor(layerPosition));
+                    int upperLayer = Math.min(2, lowerLayer + 1);
+                    oneShotBlend = layerPosition - lowerLayer;
+                    oneShot = DrumSampleBank.get(event.instrument, event.note, sampleRate,
+                        (int)(serial % 3), lowerLayer);
+                    oneShotSecondary = upperLayer == lowerLayer ? null :
+                        DrumSampleBank.get(event.instrument, event.note, sampleRate,
+                            (int)(serial % 3), upperLayer);
+                }
                 bassTransient = null;
                 long noteFrames = Math.max(1L, (long)(event.durationSeconds * sampleRate));
                 totalFrames = Math.max(1L, Math.min(noteFrames, oneShot.length));
             } else {
                 oneShot = null;
+                oneShotSecondary = null;
+                oneShotBlend = 0.0;
                 bassTransient = family == 6 ? BassSampleBank.get(sampleRate, (int)(serial % 3)) : null;
                 totalFrames = Math.max(1L, (long)(event.durationSeconds * sampleRate));
             }
@@ -523,9 +592,12 @@ public final class AudioEngine {
 
         float nextSample(int sampleRate, float transposeRatio) {
             if (!active) return 0f;
+            if ((age & 31L) == 0L) updateModulation(sampleRate);
 
             if (family >= 20) {
                 float value = (oneShot != null && age < oneShot.length) ? oneShot[(int)age] : 0f;
+                if (oneShotSecondary != null && age < oneShotSecondary.length)
+                    value += (oneShotSecondary[(int)age] - value) * oneShotBlend;
                 value = applyFilter(value, sampleRate);
                 double remaining = (totalFrames - age) / (double)sampleRate;
                 double release = Math.min(1.0, remaining / .009);
@@ -561,7 +633,7 @@ public final class AudioEngine {
                 double glideProgress = age / (double)glideFrames;
                 hz = glideFromHz + (baseHz - glideFromHz) * glideProgress;
             }
-            hz *= transposeRatio;
+            hz *= transposeRatio * modPitchRatio;
             if (family == 2 || family == 5 || family == 9 || family == 12) {
                 lfoPhase += 2.0 * Math.PI * 5.0 / sampleRate;
                 if (lfoPhase >= 2.0 * Math.PI) lfoPhase -= 2.0 * Math.PI;
@@ -606,6 +678,36 @@ public final class AudioEngine {
             return Math.max(0.0, Math.min(1.0, volumeAutomation.valueAt(time, 1f)));
         }
 
+        private void updateModulation(int sampleRate) {
+            double seconds = event.startSeconds + age / (double)sampleRate;
+            double panValue = event.pan;
+            double pitchSemitones = 0.0;
+            double cutoffOctaves = 0.0;
+            double reverbValue = baseReverbSend;
+            for (ScoreParser.ModulationRoute route : modulations) {
+                double source;
+                if (route.source == 1) source = Math.sin(2.0 * Math.PI * route.rateHz * seconds + route.phaseRadians);
+                else if (route.source == 2) source = velocity;
+                else source = Math.sin(2.0 * Math.PI * seconds / Math.max(0.001, secondsPerBeat) + route.phaseRadians);
+                double amount = source * route.amount;
+                if (route.target == 1) cutoffOctaves += amount;
+                else if (route.target == 2) panValue += amount;
+                else if (route.target == 3) pitchSemitones += amount;
+                else if (route.target == 4) reverbValue += amount;
+            }
+            pan = (float)Math.max(-1.0, Math.min(1.0, panValue));
+            modPitchRatio = Math.pow(2.0, pitchSemitones / 12.0);
+            modCutoffMultiplier = Math.pow(2.0, Math.max(-4.0, Math.min(4.0, cutoffOctaves)));
+            reverbSend = (float)Math.max(0.0, Math.min(0.35, reverbValue));
+        }
+
+        float applyDynamicMask(float input, double maskGain, float lowMidCutHz, int sampleRate) {
+            double alpha = 1.0 - Math.exp(-2.0 * Math.PI * lowMidCutHz / sampleRate);
+            dynamicMaskLowState += alpha * (input - dynamicMaskLowState);
+            // A gentle low-mid carve plus a small level tuck gives the lead space.
+            return (float)((input - dynamicMaskLowState * 0.28) * maskGain);
+        }
+
         private float applyFilter(float input, int sampleRate) {
             if (filterMode == 0) return input;
             double time = event.startSeconds + age / (double)sampleRate;
@@ -614,10 +716,13 @@ public final class AudioEngine {
                     (time - filterStartSeconds) / (filterEndSeconds - filterStartSeconds)))
                 : 1.0;
             double alpha = filterStartAlpha + (filterEndAlpha - filterStartAlpha) * progress;
-            if (cutoffAutomation != null) {
-                double cutoff = cutoffAutomation.valueAt(time, 12000f);
-                alpha = 1.0 - Math.exp(-2.0 * Math.PI * cutoff / sampleRate);
-            }
+            double cutoff = -1.0;
+            if (cutoffAutomation != null) cutoff = cutoffAutomation.valueAt(time, 12000f);
+            if (cutoff > 0.0)
+                alpha = 1.0 - Math.exp(-2.0 * Math.PI * cutoff * modCutoffMultiplier / sampleRate);
+            else if (modCutoffMultiplier != 1.0)
+                alpha = Math.min(0.9999, Math.max(0.0001,
+                    1.0 - Math.pow(1.0 - alpha, modCutoffMultiplier)));
             filterState += alpha * (input - filterState);
             return filterMode == 1 ? (float)filterState : (float)(input - filterState);
         }

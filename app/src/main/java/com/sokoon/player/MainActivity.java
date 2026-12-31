@@ -318,6 +318,7 @@ public final class MainActivity extends Activity {
         add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
         add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
         add(actionButton("تجربة محرك V3 · Dynamic EQ / Mod / Groove / Scale", GOLD, v -> loadAdvancedDemo()), 0, 8);
+        add(actionButton("اختبار مكتبة SoundFont · Piano / Strings / Flute", GOLD, v -> loadSoundFontDemo()), 0, 8);
         add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
         add(actionButton("مقارنة A/B · حفظ ومقارنة نسختين", PANEL_2, v -> showABControls()), 0, 8);
         add(actionButton("تسجيل صوت فوق الإيقاع · عد 4 نبضات", GOLD, v -> toggleVocalTake()), 0, 8);
@@ -585,6 +586,31 @@ public final class MainActivity extends Activity {
             toast("تم تحميل مثال المحرك V3. افحصه ثم شغّله.");
         } catch (Exception e) {
             toast("تعذر تحميل مثال V3: " + e.getMessage());
+        }
+    }
+
+    private void loadSoundFontDemo() {
+        if (editor == null) return;
+        try (InputStream input = getAssets().open("soundfont-demo.json");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            String raw = output.toString("UTF-8");
+            editor.setText(raw);
+            prefs.edit().putString("last_score", raw).apply();
+
+            boolean hasBank = SoundFontBank.getActivePath(this) != null;
+            if (status != null) {
+                status.setText(hasBank
+                    ? "مثال SoundFont جاهز. شغّله لسماع البيانو والوتريات والناي والجيتار والـPad."
+                    : "تم تحميل مثال SoundFont. استورد ملف SF2 من الإعدادات ثم شغّله.");
+            }
+            toast(hasBank
+                ? "تم إدراج اختبار مكتبة SoundFont."
+                : "استورد مكتبة SF2 من الإعدادات أولًا، ثم شغّل المثال.");
+        } catch (Exception error) {
+            toast("تعذر تحميل اختبار SoundFont: " + error.getMessage());
         }
     }
 

@@ -607,8 +607,8 @@ public final class AudioEngine {
                 return false;
             // GM percussion is routed to MIDI channel 10 only when the chosen
             // SF2 explicitly exposes a drum bank (normally bank 128).
-            if (family == 20 &&
-                (event.soundFontProgram < 0 || event.soundFontBank < 128)) return false;
+            if (family == 20 && event.soundFontProgram >= 0 &&
+                event.soundFontBank < 128) return false;
             if (score.sidechainEnabled && (event.bass || event.kick)) return false;
             if (score.dynamicEqEnabled &&
                 (event.bass || event.kick || event.leadRole ||
@@ -758,9 +758,11 @@ public final class AudioEngine {
 
             if (soundFontEngine != null && canUseSoundFont(event)) {
                 int channel = midiChannelForEvent(event);
-                int bank = event.soundFontProgram >= 0 ? event.soundFontBank : 0;
+                int family = InstrumentCatalog.family(event.instrument);
+                int bank = event.soundFontProgram >= 0
+                    ? event.soundFontBank : (family == 20 ? 128 : 0);
                 int program = event.soundFontProgram >= 0
-                    ? event.soundFontProgram : InstrumentCatalog.gmProgram(event.instrument);
+                    ? event.soundFontProgram : (family == 20 ? 0 : InstrumentCatalog.gmProgram(event.instrument));
                 int key = midiKeyForEvent(event, transposeRatio);
                 float energyGain = event.energyResponse ? (0.55f + 0.45f * energy) : 1.0f;
                 // event.volume already includes note velocity; keep velocity

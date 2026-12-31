@@ -3,13 +3,9 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
-#include <string>
-#include <vector>
 
 typedef struct _fluid_hashtable_t fluid_settings_t;
 typedef struct _fluid_synth_t fluid_synth_t;
-typedef struct _fluid_sfont_t fluid_sfont_t;
-typedef struct _fluid_preset_t fluid_preset_t;
 
 extern "C" {
 fluid_settings_t *new_fluid_settings(void);
@@ -19,12 +15,6 @@ int fluid_settings_setint(fluid_settings_t *settings, const char *name, int valu
 fluid_synth_t *new_fluid_synth(fluid_settings_t *settings);
 void delete_fluid_synth(fluid_synth_t *synth);
 int fluid_synth_sfload(fluid_synth_t *synth, const char *filename, int reset_presets);
-fluid_sfont_t *fluid_synth_get_sfont_by_id(fluid_synth_t *synth, unsigned int id);
-void fluid_sfont_iteration_start(fluid_sfont_t *sfont);
-fluid_preset_t *fluid_sfont_iteration_next(fluid_sfont_t *sfont);
-int fluid_preset_get_banknum(fluid_preset_t *preset);
-int fluid_preset_get_num(fluid_preset_t *preset);
-const char *fluid_preset_get_name(fluid_preset_t *preset);
 int fluid_synth_program_select(fluid_synth_t *synth, int channel, int soundfont_id,
                                int bank, int program);
 int fluid_synth_cc(fluid_synth_t *synth, int channel, int control, int value);
@@ -109,48 +99,6 @@ Java_com_sokoon_player_FluidSynthEngine_nativeNoteOn(
     fluid_synth_cc(state->synth, channel, 93, midiChorus);
     return fluid_synth_noteon(state->synth, channel, key,
         std::max(1, std::min(127, (int)velocity))) == 0 ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jobjectArray JNICALL
-Java_com_sokoon_player_FluidSynthEngine_nativeListPresets(
-    JNIEnv *env, jclass, jlong handle) {
-    NativeFluid *state = fromHandle(handle);
-    if (!state || !state->synth || state->soundfont_id < 0) return nullptr;
-
-    fluid_sfont_t *sfont = fluid_synth_get_sfont_by_id(
-        state->synth, static_cast<unsigned int>(state->soundfont_id));
-    if (!sfont) return nullptr;
-
-    std::vector<std::string> rows;
-    rows.reserve(256);
-    fluid_sfont_iteration_start(sfont);
-    // Guard against malformed/custom SoundFonts exposing an unreasonable list.
-    for (int index = 0; index < 4096; ++index) {
-        fluid_preset_t *preset = fluid_sfont_iteration_next(sfont);
-        if (!preset) break;
-        int bank = fluid_preset_get_banknum(preset);
-        int program = fluid_preset_get_num(preset);
-        const char *rawName = fluid_preset_get_name(preset);
-        std::string name = rawName ? rawName : "Unnamed preset";
-        for (char &ch : name) {
-            if (ch == '|' || ch == '\r' || ch == '\n') ch = ' ';
-        }
-        rows.push_back(std::to_string(bank) + "|" +
-            std::to_string(program) + "|" + name);
-    }
-
-    jclass stringClass = env->FindClass("java/lang/String");
-    if (!stringClass) return nullptr;
-    jobjectArray result = env->NewObjectArray(
-        static_cast<jsize>(rows.size()), stringClass, nullptr);
-    if (!result) return nullptr;
-    for (jsize index = 0; index < static_cast<jsize>(rows.size()); ++index) {
-        jstring value = env->NewStringUTF(rows[static_cast<size_t>(index)].c_str());
-        if (!value) return result;
-        env->SetObjectArrayElement(result, index, value);
-        env->DeleteLocalRef(value);
-    }
-    return result;
 }
 
 extern "C" JNIEXPORT void JNICALL

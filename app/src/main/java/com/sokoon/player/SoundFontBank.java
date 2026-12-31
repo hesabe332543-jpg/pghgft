@@ -32,10 +32,9 @@ public final class SoundFontBank {
         if (uri == null) throw new IllegalArgumentException("لم يتم اختيار ملف.");
         String original = displayName == null ? "soundfont.sf2" : displayName.trim();
         String lower = original.toLowerCase(Locale.ROOT);
-        String extension = lower.endsWith(".sf3") ? ".sf3" :
-            (lower.endsWith(".sf2") ? ".sf2" : "");
+        String extension = lower.endsWith(".sf2") ? ".sf2" : "";
         if (extension.isEmpty())
-            throw new IllegalArgumentException("اختر ملفًا امتداده .sf2 أو .sf3.");
+            throw new IllegalArgumentException("اختر ملفًا امتداده .sf2. نسخة FluidSynth المضمنة تدعم SF2 فقط.");
 
         String base = original.substring(0, original.length() - 4)
             .toLowerCase(Locale.ROOT)
@@ -89,7 +88,7 @@ public final class SoundFontBank {
     public static ArrayList<File> list(Context context) {
         File[] files = folder(context).listFiles(file -> {
             String name = file.getName().toLowerCase(Locale.ROOT);
-            return file.isFile() && (name.endsWith(".sf2") || name.endsWith(".sf3"));
+            return file.isFile() && name.endsWith(".sf2");
         });
         ArrayList<File> result = new ArrayList<>();
         if (files != null) result.addAll(Arrays.asList(files));

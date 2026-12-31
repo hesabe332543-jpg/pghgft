@@ -424,7 +424,8 @@ public final class ScoreParser {
                         config.filterToHz, config.filterStartSeconds,
                         config.filterEndSeconds, config.energyMin, config.energyResponse,
                         config.volumeAutomation, config.cutoffAutomation,
-                        config.modulations, secondsPerBeat, false, 0));
+                        config.modulations, secondsPerBeat, false, 0,
+                        config.soundFontBank, config.soundFontProgram, config.chorusSend));
                 }
             }
         }

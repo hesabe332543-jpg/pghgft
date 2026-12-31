@@ -40,9 +40,9 @@ public final class FluidSynthEngine implements AutoCloseable {
     }
 
     public boolean noteOn(int channel, int program, int key, int velocity,
-                          float volume, float pan) {
+                          float volume, float pan, float reverbSend) {
         return handle != 0L && nativeNoteOn(handle, soundFontId, channel,
-            program, key, velocity, volume, pan);
+            program, key, velocity, volume, pan, reverbSend);
     }
 
     public void noteOff(int channel, int key) {
@@ -69,7 +69,8 @@ public final class FluidSynthEngine implements AutoCloseable {
     private static native long nativeCreate(int sampleRate);
     private static native int nativeLoadSoundFont(long handle, String path);
     private static native boolean nativeNoteOn(long handle, int soundFontId,
-        int channel, int program, int key, int velocity, float volume, float pan);
+        int channel, int program, int key, int velocity, float volume, float pan,
+        float reverbSend);
     private static native void nativeNoteOff(long handle, int channel, int key);
     private static native void nativeRender(long handle, float[] output, int frames);
     private static native void nativeAllSoundsOff(long handle);

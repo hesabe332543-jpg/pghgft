@@ -850,6 +850,34 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void showThirdPartyLicenses() {
+        try (InputStream noticeInput = getAssets().open("licenses/THIRD_PARTY_NOTICES.txt");
+             ByteArrayOutputStream noticeOutput = new ByteArrayOutputStream();
+             InputStream licenseInput = getAssets().open("licenses/FluidSynth-LGPL-2.1.txt");
+             ByteArrayOutputStream licenseOutput = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = noticeInput.read(buffer)) != -1) noticeOutput.write(buffer, 0, count);
+            while ((count = licenseInput.read(buffer)) != -1) licenseOutput.write(buffer, 0, count);
+
+            String content = noticeOutput.toString("UTF-8") +
+                "\n\n---------------- LGPL-2.1 ----------------\n\n" +
+                licenseOutput.toString("UTF-8");
+            TextView licenseText = text(content, 11, TEXT, false);
+            licenseText.setPadding(dp(14), dp(12), dp(14), dp(12));
+            licenseText.setTextIsSelectable(true);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(licenseText);
+            new AlertDialog.Builder(this)
+                .setTitle("التراخيص والمصادر المفتوحة")
+                .setView(scroll)
+                .setPositiveButton("إغلاق", null)
+                .show();
+        } catch (Exception error) {
+            toast("تعذر فتح ملفات التراخيص.");
+        }
+    }
+
     private void showSettings() {
         add(text("الإعدادات", 21, TEXT, true), 0, 4);
         add(text("تحكم في تجربة الاستماع.", 12, MUTED, false), 0, 15);
@@ -893,6 +921,9 @@ public final class MainActivity extends Activity {
         soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,
             v -> showSoundFontManager()), new LinearLayout.LayoutParams(-1, dp(44)));
+        soundFontBox.addView(space(7));
+        soundFontBox.addView(actionButton("التراخيص والمصادر المفتوحة", PANEL_2,
+            v -> showThirdPartyLicenses()), new LinearLayout.LayoutParams(-1, dp(44)));
         add(soundFontBox, 0, 12);
 
         LinearLayout about = card();

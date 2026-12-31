@@ -262,7 +262,8 @@ public final class InstrumentCatalog {
             case "church_organ": case "pipe_organ": return 19;
             case "accordion": case "bandoneon": case "concertina": return 21;
             case "harmonica": case "mouth_organ": return 22;
-            case "steel_string_guitar": case "acoustic_guitar": return 25;
+            case "steel_string_guitar": return 25;
+            case "acoustic_guitar": case "classical_guitar": case "nylon_guitar": return 24;
             case "electric_guitar": return 27;
             case "muted_guitar": return 28;
             case "overdrive_guitar": return 29;
@@ -277,7 +278,7 @@ public final class InstrumentCatalog {
             case "double_bass": case "contrabass": return 43;
             case "tremolo_strings": return 44;
             case "pizzicato_strings": case "pizzicato": return 45;
-            case "string_ensemble": case "string_section": case "orchestral_strings": return 48;
+            case "strings": case "string_ensemble": case "string_section": case "orchestral_strings": return 48;
             case "choir": case "voice": case "vocal_hum": return 52;
             case "trumpet": case "cornet": return 56;
             case "trombone": case "bass_trombone": return 57;
@@ -297,7 +298,7 @@ public final class InstrumentCatalog {
             case "shakuhachi": return 77;
             case "ocarina": return 79;
             case "synth": case "synth_lead": case "lead_synth": return 81;
-            case "synth_pad": case "warm_pad": case "ambient_pad": return 89;
+            case "pad": case "synth_pad": case "warm_pad": case "ambient_pad": return 89;
             case "choir_pad": case "vocal_pad": return 91;
             case "acoustic_bass": case "upright_bass": return 32;
             case "electric_bass": case "bass_guitar": return 33;

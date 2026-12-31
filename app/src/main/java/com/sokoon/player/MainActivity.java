@@ -910,13 +910,13 @@ public final class MainActivity extends Activity {
             12, TEXT, true));
         soundFontBox.addView(text(
             FluidSynthEngine.isLibraryAvailable()
-                ? "محرك FluidSynth جاهز. استورد مكتبة SF2 أو SF3 لتشغيل عينات آلات حقيقية."
+                ? "محرك FluidSynth جاهز. استورد مكتبة SF2 لتشغيل عينات آلات حقيقية."
                 : "المحرك الأصلي غير متاح في هذا البناء؛ سيستمر المحرك الداخلي بالعمل حتى تثبيت نسخة تحتوي FluidSynth.",
             11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
         soundFontBox.addView(text(
             "المكتبات اختيارية وخارج APK لتقليل حجمه. الحد الأقصى للاستيراد 128 MB وتبقى الملفات داخل مساحة التطبيق.",
             11, MUTED, false));
-        soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2 / SF3", PURPLE,
+        soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2", PURPLE,
             v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,

@@ -16,7 +16,10 @@ import java.util.Arrays;
  * playback is running.
  */
 public final class AudioEngine {
-    public interface Listener { void onFinished(); }
+    public interface Listener {
+        void onFinished();
+        default void onError(String message) {}
+    }
 
     static final int SAMPLE_RATE = 44100;
     static final int RENDER_BLOCK_FRAMES = 512;
@@ -174,8 +177,14 @@ public final class AudioEngine {
                     break;
                 }
             }
-        } catch (Exception ignored) {
-            // Playback errors are contained; the UI/service remains alive.
+        } catch (Exception error) {
+            // Keep the player process alive, but surface native/SoundFont failures clearly.
+            Listener callback = listener;
+            if (callback != null) {
+                String message = error.getMessage() == null
+                    ? "تعذر تشغيل الصوت." : error.getMessage();
+                callback.onError(message);
+            }
         } finally {
             running.set(false);
             paused = false;

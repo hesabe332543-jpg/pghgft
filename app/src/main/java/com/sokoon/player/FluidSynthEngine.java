@@ -1,5 +1,6 @@
 package com.sokoon.player;
 
+import java.util.ArrayList;
 /**
  * Small JNI bridge to the FluidSynth SoundFont renderer.
  * All note and render calls are made from the mixer thread.
@@ -20,6 +21,22 @@ public final class FluidSynthEngine implements AutoCloseable {
     private long handle;
     private final int soundFontId;
 
+    public static final class Preset {
+        public final int bank;
+        public final int program;
+        public final String name;
+
+        Preset(int bank, int program, String name) {
+            this.bank = bank;
+            this.program = program;
+            this.name = name == null ? "" : name;
+        }
+
+        @Override public String toString() {
+            return "Bank " + bank + " · Program " + program + " · " + name;
+        }
+    }
+
     public static boolean isLibraryAvailable() { return LIBRARY_AVAILABLE; }
 
     public FluidSynthEngine(String path, int sampleRate) {
@@ -39,10 +56,31 @@ public final class FluidSynthEngine implements AutoCloseable {
         soundFontId = loadedId;
     }
 
-    public boolean noteOn(int channel, int program, int key, int velocity,
-                          float volume, float pan, float reverbSend) {
+    public boolean noteOn(int channel, int bank, int program, int key, int velocity,
+                          float volume, float pan, float reverbSend, float chorusSend) {
         return handle != 0L && nativeNoteOn(handle, soundFontId, channel,
-            program, key, velocity, volume, pan, reverbSend);
+            bank, program, key, velocity, volume, pan, reverbSend, chorusSend);
+    }
+
+    /** Returns every preset declared by the loaded SF2, including non-GM banks. */
+    public Preset[] getPresets() {
+        if (handle == 0L) return new Preset[0];
+        String[] rows = nativeListPresets(handle);
+        if (rows == null || rows.length == 0) return new Preset[0];
+        ArrayList<Preset> presets = new ArrayList<>(rows.length);
+        for (String row : rows) {
+            if (row == null) continue;
+            String[] fields = row.split("\\t", 3);
+            if (fields.length != 3) continue;
+            try {
+                int bank = Integer.parseInt(fields[0]);
+                int program = Integer.parseInt(fields[1]);
+                presets.add(new Preset(bank, program, fields[2]));
+            } catch (NumberFormatException ignored) {
+                // Skip malformed native rows without breaking the browser.
+            }
+        }
+        return presets.toArray(new Preset[0]);
     }
 
     public void noteOff(int channel, int key) {
@@ -69,8 +107,9 @@ public final class FluidSynthEngine implements AutoCloseable {
     private static native long nativeCreate(int sampleRate);
     private static native int nativeLoadSoundFont(long handle, String path);
     private static native boolean nativeNoteOn(long handle, int soundFontId,
-        int channel, int program, int key, int velocity, float volume, float pan,
-        float reverbSend);
+        int channel, int bank, int program, int key, int velocity,
+        float volume, float pan, float reverbSend, float chorusSend);
+    private static native String[] nativeListPresets(long handle);
     private static native void nativeNoteOff(long handle, int channel, int key);
     private static native void nativeRender(long handle, float[] output, int frames);
     private static native void nativeAllSoundsOff(long handle);

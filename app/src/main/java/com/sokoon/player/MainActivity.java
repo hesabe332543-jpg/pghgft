@@ -934,6 +934,13 @@ public final class MainActivity extends Activity {
         soundFontBox.addView(text("مكتبات الآلات الواقعية", 15, GOLD, true));
         soundFontBox.addView(text("المكتبة النشطة: " + SoundFontBank.getActiveName(this),
             12, TEXT, true));
+        ArrayList<File> installedSoundFonts = SoundFontBank.list(this);
+        long installedSoundFontBytes = 0L;
+        for (File bank : installedSoundFonts) installedSoundFontBytes += bank.length();
+        soundFontBox.addView(text("المكتبات المثبتة: " + installedSoundFonts.size() +
+            " · المساحة المستخدمة: " +
+            String.format(java.util.Locale.ROOT, "%.1f MB", installedSoundFontBytes / 1048576.0),
+            11, MUTED, false));
         soundFontBox.addView(text(
             FluidSynthEngine.isLibraryAvailable()
                 ? "محرك FluidSynth جاهز. استورد مكتبة SF2 لتشغيل عينات آلات حقيقية."
@@ -947,6 +954,11 @@ public final class MainActivity extends Activity {
         soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,
             v -> showSoundFontManager()), new LinearLayout.LayoutParams(-1, dp(44)));
+        soundFontBox.addView(space(7));
+        soundFontBox.addView(actionButton("افتح اختبار الأصوات الخمسة", GOLD, v -> {
+            showTab(1);
+            loadSoundFontDemo();
+        }), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("التراخيص والمصادر المفتوحة", PANEL_2,
             v -> showThirdPartyLicenses()), new LinearLayout.LayoutParams(-1, dp(44)));

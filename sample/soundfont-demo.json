@@ -1,0 +1,122 @@
+{
+  "title": "اختبار مكتبة SoundFont",
+  "bpm": 96,
+  "beatsPerBar": 4,
+  "bars": 4,
+  "tracks": [
+    {
+      "instrument": "piano",
+      "volume": 0.78,
+      "pan": 0,
+      "notes": [
+        {"note":"C4","beat":0,"length":0.85,"velocity":0.88},
+        {"note":"E4","beat":0,"length":0.85,"velocity":0.72},
+        {"note":"G4","beat":0,"length":0.85,"velocity":0.76},
+        {"note":"C5","beat":0,"length":0.85,"velocity":0.82},
+        {"note":"F3","beat":4,"length":0.85,"velocity":0.86},
+        {"note":"A3","beat":4,"length":0.85,"velocity":0.72},
+        {"note":"C4","beat":4,"length":0.85,"velocity":0.76},
+        {"note":"F4","beat":4,"length":0.85,"velocity":0.82},
+        {"note":"G3","beat":8,"length":0.85,"velocity":0.86},
+        {"note":"B3","beat":8,"length":0.85,"velocity":0.72},
+        {"note":"D4","beat":8,"length":0.85,"velocity":0.76},
+        {"note":"G4","beat":8,"length":0.85,"velocity":0.82},
+        {"note":"C4","beat":12,"length":1.8,"velocity":0.92},
+        {"note":"E4","beat":12,"length":1.8,"velocity":0.76},
+        {"note":"G4","beat":12,"length":1.8,"velocity":0.80},
+        {"note":"C5","beat":12,"length":1.8,"velocity":0.86}
+      ]
+    },
+    {
+      "instrument": "strings",
+      "volume": 0.46,
+      "reverb": 0,
+      "delay": 0,
+      "pan": -0.18,
+      "notes": [
+        {"note":"C3","beat":0,"length":3.8,"velocity":0.68},
+        {"note":"G3","beat":0,"length":3.8,"velocity":0.58},
+        {"note":"C4","beat":0,"length":3.8,"velocity":0.64},
+        {"note":"F3","beat":4,"length":3.8,"velocity":0.68},
+        {"note":"A3","beat":4,"length":3.8,"velocity":0.58},
+        {"note":"C4","beat":4,"length":3.8,"velocity":0.64},
+        {"note":"G3","beat":8,"length":3.8,"velocity":0.68},
+        {"note":"B3","beat":8,"length":3.8,"velocity":0.58},
+        {"note":"D4","beat":8,"length":3.8,"velocity":0.64},
+        {"note":"C3","beat":12,"length":3.8,"velocity":0.68},
+        {"note":"G3","beat":12,"length":3.8,"velocity":0.58},
+        {"note":"C4","beat":12,"length":3.8,"velocity":0.64}
+      ]
+    },
+    {
+      "instrument": "flute",
+      "volume": 0.62,
+      "reverb": 0,
+      "delay": 0,
+      "pan": 0.22,
+      "notes": [
+        {"note":"E5","beat":0,"length":0.7,"velocity":0.76},
+        {"note":"G5","beat":1,"length":0.7,"velocity":0.82},
+        {"note":"A5","beat":2,"length":1.2,"velocity":0.86},
+        {"note":"G5","beat":3.5,"length":0.4,"velocity":0.68},
+        {"note":"E5","beat":4,"length":0.7,"velocity":0.76},
+        {"note":"F5","beat":5,"length":0.7,"velocity":0.82},
+        {"note":"A5","beat":6,"length":1.2,"velocity":0.86},
+        {"note":"G5","beat":7.5,"length":0.4,"velocity":0.68},
+        {"note":"D5","beat":8,"length":0.7,"velocity":0.76},
+        {"note":"G5","beat":9,"length":0.7,"velocity":0.82},
+        {"note":"B5","beat":10,"length":1.2,"velocity":0.86},
+        {"note":"A5","beat":11.5,"length":0.4,"velocity":0.68},
+        {"note":"E5","beat":12,"length":0.7,"velocity":0.76},
+        {"note":"G5","beat":13,"length":0.7,"velocity":0.82},
+        {"note":"C6","beat":14,"length":1.7,"velocity":0.9}
+      ]
+    },
+    {
+      "instrument": "acoustic_guitar",
+      "volume": 0.38,
+      "reverb": 0,
+      "delay": 0,
+      "pan": 0.28,
+      "notes": [
+        {"note":"C4","beat":0,"length":0.35,"velocity":0.58},
+        {"note":"E4","beat":0.5,"length":0.35,"velocity":0.52},
+        {"note":"G4","beat":1,"length":0.35,"velocity":0.58},
+        {"note":"E4","beat":1.5,"length":0.35,"velocity":0.52},
+        {"note":"C4","beat":4,"length":0.35,"velocity":0.58},
+        {"note":"F4","beat":4.5,"length":0.35,"velocity":0.52},
+        {"note":"A4","beat":5,"length":0.35,"velocity":0.58},
+        {"note":"F4","beat":5.5,"length":0.35,"velocity":0.52},
+        {"note":"D4","beat":8,"length":0.35,"velocity":0.58},
+        {"note":"G4","beat":8.5,"length":0.35,"velocity":0.52},
+        {"note":"B4","beat":9,"length":0.35,"velocity":0.58},
+        {"note":"G4","beat":9.5,"length":0.35,"velocity":0.52},
+        {"note":"C4","beat":12,"length":0.35,"velocity":0.58},
+        {"note":"E4","beat":12.5,"length":0.35,"velocity":0.52},
+        {"note":"G4","beat":13,"length":0.35,"velocity":0.58},
+        {"note":"C5","beat":13.5,"length":0.7,"velocity":0.65}
+      ]
+    },
+    {
+      "instrument": "pad",
+      "volume": 0.28,
+      "reverb": 0,
+      "delay": 0,
+      "pan": 0,
+      "notes": [
+        {"note":"C4","beat":0,"length":3.9,"velocity":0.54},
+        {"note":"G4","beat":0,"length":3.9,"velocity":0.48},
+        {"note":"C5","beat":0,"length":3.9,"velocity":0.52},
+        {"note":"F4","beat":4,"length":3.9,"velocity":0.54},
+        {"note":"A4","beat":4,"length":3.9,"velocity":0.48},
+        {"note":"C5","beat":4,"length":3.9,"velocity":0.52},
+        {"note":"G4","beat":8,"length":3.9,"velocity":0.54},
+        {"note":"B4","beat":8,"length":3.9,"velocity":0.48},
+        {"note":"D5","beat":8,"length":3.9,"velocity":0.52},
+        {"note":"C4","beat":12,"length":3.9,"velocity":0.54},
+        {"note":"G4","beat":12,"length":3.9,"velocity":0.48},
+        {"note":"C5","beat":12,"length":3.9,"velocity":0.52}
+      ]
+    }
+  ]
+}

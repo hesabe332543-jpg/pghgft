@@ -29,11 +29,13 @@ public final class AudioEngine {
     private volatile float masterTransposeRatio = 1.0f;
     private volatile long renderedFrames = 0;
     private volatile AudioTrack track;
+    private volatile String soundFontPath;
     private volatile Thread worker;
     private volatile Mixer activeMixer;
     private Listener listener;
 
     public synchronized void setListener(Listener listener) { this.listener = listener; }
+    public void setSoundFontPath(String path) { soundFontPath = path; }
     public void setVolume(float value) { masterVolume = Math.max(0f, Math.min(1f, value)); }
     public float getVolume() { return masterVolume; }
     public void setEnergy(float value) { masterEnergy = Math.max(0f, Math.min(1f, value)); }
@@ -131,7 +133,7 @@ public final class AudioEngine {
         Mixer mixer = null;
         try {
             // Build and preload the mixer on the audio worker, never on the UI thread.
-            mixer = new Mixer(score, SAMPLE_RATE);
+            mixer = new Mixer(score, SAMPLE_RATE, soundFontPath);
             activeMixer = mixer;
             local.play();
             while (running.get()) {
@@ -177,6 +179,7 @@ public final class AudioEngine {
         } finally {
             running.set(false);
             paused = false;
+            if (mixer != null) mixer.close();
             try { local.pause(); } catch (Exception ignored) {}
             try { local.flush(); } catch (Exception ignored) {}
             try { local.stop(); } catch (Exception ignored) {}
@@ -200,8 +203,29 @@ public final class AudioEngine {
      * before that output frame is mixed, so they begin sample-synchronously.
      */
     static final class Mixer {
+        private static final long SOUNDFONT_RELEASE_TAIL_SECONDS = 3L;
+
+        private static final class SoundFontNoteOff {
+            final long frame;
+            final int eventIndex;
+            final int channel;
+            SoundFontNoteOff(long frame, int eventIndex, int channel) {
+                this.frame = frame;
+                this.eventIndex = eventIndex;
+                this.channel = channel;
+            }
+        }
+
         private final ScoreParser.Score score;
         private final int sampleRate;
+        private final FluidSynthEngine soundFontEngine;
+        private final int[] soundFontPitchByEvent;
+        private final int[] soundFontChannelByEvent;
+        private final SoundFontNoteOff[] soundFontNoteOffs;
+        private final float[] soundFontBuffer = new float[RENDER_BLOCK_FRAMES * 2];
+        private int soundFontNoteOffCursor = 0;
+        private int activeSoundFontNotes = 0;
+        private long soundFontTailFrames = 0;
         private final long[] eventStartFrames;
         private final Voice[] voices = new Voice[MAX_POLYPHONY];
         private int eventCursor = 0;
@@ -231,8 +255,14 @@ public final class AudioEngine {
         private long loopEndFrame = -1;
 
         Mixer(ScoreParser.Score score, int sampleRate) {
+            this(score, sampleRate, null);
+        }
+
+        Mixer(ScoreParser.Score score, int sampleRate, String soundFontPath) {
             this.score = score;
             this.sampleRate = sampleRate;
+            this.soundFontEngine = soundFontPath == null || soundFontPath.trim().isEmpty()
+                ? null : new FluidSynthEngine(soundFontPath, sampleRate);
             this.framesPerBar = Math.max(1L, Math.round((60.0 / score.bpm) * score.beatsPerBar * sampleRate));
             for (java.util.Map.Entry<String, Double> cue : score.cuePoints.entrySet())
                 cueFrames.put(cue.getKey(), Math.max(0L, Math.round(cue.getValue() * 60.0 / score.bpm * sampleRate)));
@@ -257,6 +287,26 @@ public final class AudioEngine {
                 eventStartFrames[i] = Math.max(0L,
                     Math.round(score.events.get(i).startSeconds * sampleRate));
             }
+
+            soundFontPitchByEvent = new int[score.events.size()];
+            soundFontChannelByEvent = new int[score.events.size()];
+            Arrays.fill(soundFontPitchByEvent, -1);
+            Arrays.fill(soundFontChannelByEvent, -1);
+            java.util.ArrayList<SoundFontNoteOff> noteOffs = new java.util.ArrayList<>();
+            if (soundFontEngine != null) {
+                for (int i = 0; i < score.events.size(); i++) {
+                    ScoreParser.Event event = score.events.get(i);
+                    int channel = midiChannelForTrack(event.trackIndex);
+                    if (channel >= 0 && canUseSoundFont(event)) {
+                        long endFrame = eventStartFrames[i] +
+                            Math.max(1L, Math.round(event.durationSeconds * sampleRate));
+                        noteOffs.add(new SoundFontNoteOff(endFrame, i, channel));
+                    }
+                }
+            }
+            noteOffs.sort(java.util.Comparator.comparingLong(item -> item.frame));
+            soundFontNoteOffs = noteOffs.toArray(new SoundFontNoteOff[0]);
+
             for (int i = 0; i < voices.length; i++) voices[i] = new Voice();
         }
 
@@ -304,6 +354,12 @@ public final class AudioEngine {
             framePosition = Math.max(0L, frame);
             eventCursor = firstEventAtOrAfter(framePosition);
             for (Voice voice : voices) voice.active = false;
+            if (soundFontEngine != null) soundFontEngine.allSoundsOff();
+            Arrays.fill(soundFontPitchByEvent, -1);
+            Arrays.fill(soundFontChannelByEvent, -1);
+            activeSoundFontNotes = 0;
+            soundFontTailFrames = 0;
+            soundFontNoteOffCursor = firstSoundFontNoteOffAtOrAfter(framePosition);
             Arrays.fill(fxLeft, 0f);
             Arrays.fill(fxRight, 0f);
             fxCursor = 0;
@@ -321,6 +377,7 @@ public final class AudioEngine {
             if (loopEnabled || pendingCueTargetFrame >= 0) return false;
             if (eventCursor < score.events.size()) return false;
             for (Voice voice : voices) if (voice.active) return false;
+            if (activeSoundFontNotes > 0 || soundFontTailFrames > 0) return false;
             return fxTailFrames <= 0;
         }
 
@@ -345,10 +402,25 @@ public final class AudioEngine {
                     pendingCueApplyFrame = -1;
                     jumpToFrame(target);
                 }
+                // Release due SoundFont notes before starting notes on the same frame.
+                while (soundFontNoteOffCursor < soundFontNoteOffs.length &&
+                       soundFontNoteOffs[soundFontNoteOffCursor].frame <= framePosition) {
+                    SoundFontNoteOff noteOff = soundFontNoteOffs[soundFontNoteOffCursor++];
+                    int pitch = soundFontPitchByEvent[noteOff.eventIndex];
+                    if (pitch >= 0 && soundFontEngine != null) {
+                        soundFontEngine.noteOff(noteOff.channel, pitch);
+                        soundFontPitchByEvent[noteOff.eventIndex] = -1;
+                        soundFontChannelByEvent[noteOff.eventIndex] = -1;
+                        if (activeSoundFontNotes > 0) activeSoundFontNotes--;
+                        if (activeSoundFontNotes == 0)
+                            soundFontTailFrames = sampleRate * SOUNDFONT_RELEASE_TAIL_SECONDS;
+                    }
+                }
+
                 // One scheduling pass per event boundary, not once per sample.
                 while (eventCursor < score.events.size() &&
                        eventStartFrames[eventCursor] <= framePosition) {
-                    startVoice(score.events.get(eventCursor), energy);
+                    startVoice(score.events.get(eventCursor), energy, eventCursor, transposeRatio);
                     eventCursor++;
                 }
 
@@ -358,13 +430,19 @@ public final class AudioEngine {
                     if (untilNextEvent > 0)
                         segmentFrames = (int)Math.min(segmentFrames, untilNextEvent);
                 }
+                if (soundFontNoteOffCursor < soundFontNoteOffs.length) {
+                    long untilSoundFontOff = soundFontNoteOffs[soundFontNoteOffCursor].frame - framePosition;
+                    if (untilSoundFontOff > 0)
+                        segmentFrames = (int)Math.min(segmentFrames, untilSoundFontOff);
+                }
                 if (pendingCueTargetFrame >= 0 && pendingCueApplyFrame > framePosition)
                     segmentFrames = (int)Math.min(segmentFrames, pendingCueApplyFrame - framePosition);
                 if (loopEnabled && loopEndFrame > framePosition)
                     segmentFrames = (int)Math.min(segmentFrames, loopEndFrame - framePosition);
                 if (segmentFrames <= 0) continue;
 
-                if (!hasActiveVoice() && fxTailFrames <= 0) {
+                if (!hasActiveVoice() && activeSoundFontNotes == 0 &&
+                    soundFontTailFrames <= 0 && fxTailFrames <= 0) {
                     int firstSample = outFrame * 2;
                     int endSample = (outFrame + segmentFrames) * 2;
                     Arrays.fill(output, firstSample, endSample, (short)0);
@@ -373,6 +451,11 @@ public final class AudioEngine {
                     outFrame += segmentFrames;
                     continue;
                 }
+
+                int segmentStartFrame = outFrame;
+                boolean renderSoundFont = soundFontEngine != null &&
+                    (activeSoundFontNotes > 0 || soundFontTailFrames > 0);
+                if (renderSoundFont) soundFontEngine.render(soundFontBuffer, segmentFrames);
 
                 int segmentEnd = outFrame + segmentFrames;
                 while (outFrame < segmentEnd) {
@@ -398,6 +481,12 @@ public final class AudioEngine {
                             sendLeft += sample * leftPan * send * voiceGain;
                             sendRight += sample * rightPan * send * voiceGain;
                         }
+                    }
+
+                    if (renderSoundFont) {
+                        int sfIndex = (outFrame - segmentStartFrame) * 2;
+                        left += soundFontBuffer[sfIndex];
+                        right += soundFontBuffer[sfIndex + 1];
                     }
 
                     int readLeft = fxCursor - fxDelayLeft;
@@ -448,6 +537,8 @@ public final class AudioEngine {
                     outFrame++;
                     framePosition++;
                 }
+                if (soundFontTailFrames > 0)
+                    soundFontTailFrames = Math.max(0L, soundFontTailFrames - segmentFrames);
             }
             return frames;
         }
@@ -455,6 +546,56 @@ public final class AudioEngine {
         private boolean hasActiveVoice() {
             for (Voice voice : voices) if (voice.active) return true;
             return false;
+        }
+
+        private int firstSoundFontNoteOffAtOrAfter(long frame) {
+            int low = 0, high = soundFontNoteOffs.length;
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (soundFontNoteOffs[mid].frame < frame) low = mid + 1;
+                else high = mid;
+            }
+            return low;
+        }
+
+        private boolean canUseSoundFont(ScoreParser.Event event) {
+            int family = InstrumentCatalog.family(event.instrument);
+            if (family == 20 || family == 30 || event.glideMs > 0f ||
+                event.filterMode != 0 || event.volumeAutomation != null ||
+                event.cutoffAutomation != null || event.modulations.length > 0)
+                return false;
+            if (score.sidechainEnabled && (event.bass || event.kick)) return false;
+            if (score.dynamicEqEnabled &&
+                (event.leadRole || family == 2 || family == 7 || family == 15))
+                return false;
+            return true;
+        }
+
+        private static int midiChannelForTrack(int trackIndex) {
+            if (trackIndex < 0 || trackIndex >= 15) return -1;
+            return trackIndex < 9 ? trackIndex : trackIndex + 1; // reserve MIDI channel 10 for drums
+        }
+
+        private static int midiKeyForEvent(ScoreParser.Event event, float transposeRatio) {
+            double frequency = event.frequency * Math.max(0.25, Math.min(4.0, transposeRatio));
+            int midi = (int)Math.round(69.0 + 12.0 *
+                (Math.log(frequency / 440.0) / Math.log(2.0)));
+            if (event.scaleMask == 0) return Math.max(0, Math.min(127, midi));
+            int best = midi;
+            int bestDistance = Integer.MAX_VALUE;
+            for (int candidate = midi - 12; candidate <= midi + 12; candidate++) {
+                if ((event.scaleMask & (1 << Math.floorMod(candidate, 12))) == 0) continue;
+                int distance = Math.abs(candidate - midi);
+                if (distance < bestDistance || (distance == bestDistance && candidate < best)) {
+                    best = candidate;
+                    bestDistance = distance;
+                }
+            }
+            return Math.max(0, Math.min(127, best));
+        }
+
+        void close() {
+            if (soundFontEngine != null) soundFontEngine.close();
         }
 
         private void advanceSilentState(int frames) {
@@ -483,7 +624,8 @@ public final class AudioEngine {
             return value * (27.0 + square) / (27.0 + 9.0 * square);
         }
 
-        private void startVoice(ScoreParser.Event event, float energy) {
+        private void startVoice(ScoreParser.Event event, float energy,
+                                int eventIndex, float transposeRatio) {
             if (event.muted || event.volume <= 0.00001f || event.energyMin > energy) return;
             if (score.sidechainEnabled && event.kick)
                 duckGain = Math.min(duckGain, score.sidechainBassGain);
@@ -496,6 +638,23 @@ public final class AudioEngine {
                 subBassDuckGain = Math.min(subBassDuckGain, score.dynamicSubBassGain);
                 subBassHoldFrames = Math.max(subBassHoldFrames, sampleRate / 8L);
             }
+
+            if (soundFontEngine != null && canUseSoundFont(event)) {
+                int channel = midiChannelForTrack(event.trackIndex);
+                int key = midiKeyForEvent(event, transposeRatio);
+                float energyGain = event.energyResponse ? (0.55f + 0.45f * energy) : 1.0f;
+                boolean started = channel >= 0 && soundFontEngine.noteOn(channel,
+                    InstrumentCatalog.gmProgram(event.instrument), key,
+                    Math.max(1, Math.min(127, Math.round(event.velocity * 127f))),
+                    Math.max(0f, Math.min(1f, event.volume * energyGain)), event.pan);
+                if (started) {
+                    soundFontPitchByEvent[eventIndex] = key;
+                    soundFontChannelByEvent[eventIndex] = channel;
+                    activeSoundFontNotes++;
+                    return;
+                }
+            }
+
             Voice selected = null;
             for (Voice voice : voices) {
                 if (!voice.active) { selected = voice; break; }

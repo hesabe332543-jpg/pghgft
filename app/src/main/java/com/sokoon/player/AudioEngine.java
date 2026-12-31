@@ -585,7 +585,7 @@ public final class AudioEngine {
             if (event.muted || event.volume <= 0.00001f || family == 20 || family == 30 ||
                 event.glideMs > 0f || event.filterMode != 0 ||
                 event.volumeAutomation != null || event.cutoffAutomation != null ||
-                event.reverbSend > 0.00001f || event.delaySend > 0.00001f ||
+                event.delaySend > 0.00001f ||
                 (event.modulations != null && event.modulations.length > 0))
                 return false;
             if (score.sidechainEnabled && (event.bass || event.kick)) return false;
@@ -675,7 +675,8 @@ public final class AudioEngine {
                 boolean started = channel >= 0 && soundFontEngine.noteOn(channel,
                     InstrumentCatalog.gmProgram(event.instrument), key,
                     Math.max(1, Math.min(127, Math.round(event.velocity * 127f))),
-                    Math.max(0f, Math.min(1f, trackGain * energyGain)), event.pan);
+                    Math.max(0f, Math.min(1f, trackGain * energyGain)),
+                    event.pan, event.reverbSend);
                 if (started) {
                     soundFontPitchByEvent[eventIndex] = key;
                     soundFontChannelByEvent[eventIndex] = channel;

@@ -601,14 +601,22 @@ public final class MainActivity extends Activity {
             prefs.edit().putString("last_score", raw).apply();
 
             boolean hasBank = SoundFontBank.getActivePath(this) != null;
+            boolean nativeReady = FluidSynthEngine.isLibraryAvailable();
             if (status != null) {
-                status.setText(hasBank
-                    ? "مثال SoundFont جاهز. شغّله لسماع البيانو والوتريات والناي والجيتار والـPad."
-                    : "تم تحميل مثال SoundFont. استورد ملف SF2 من الإعدادات ثم شغّله.");
+                if (!hasBank) {
+                    status.setText("تم تحميل الاختبار. استورد مكتبة SF2 من الإعدادات ثم شغّله.");
+                } else if (!nativeReady) {
+                    status.setText("المكتبة موجودة، لكن محرك FluidSynth غير متاح في هذا البناء؛ سيستخدم المثال الأصوات الداخلية.");
+                } else {
+                    status.setText("مثال SoundFont جاهز. شغّله لسماع البيانو والوتريات والناي والجيتار والـPad.");
+                }
             }
-            toast(hasBank
-                ? "تم إدراج اختبار مكتبة SoundFont."
-                : "استورد مكتبة SF2 من الإعدادات أولًا، ثم شغّل المثال.");
+            if (!hasBank)
+                toast("استورد مكتبة SF2 من الإعدادات أولًا، ثم شغّل المثال.");
+            else if (!nativeReady)
+                toast("المحرك الأصلي غير متاح؛ سيعمل المثال بالمحرك الداخلي.");
+            else
+                toast("تم إدراج اختبار مكتبة SoundFont.");
         } catch (Exception error) {
             toast("تعذر تحميل اختبار SoundFont: " + error.getMessage());
         }
@@ -947,7 +955,7 @@ public final class MainActivity extends Activity {
                 : "المحرك الأصلي غير متاح في هذا البناء؛ سيستمر المحرك الداخلي بالعمل حتى تثبيت نسخة تحتوي FluidSynth.",
             11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
         soundFontBox.addView(text(
-            "المكتبات اختيارية وخارج APK لتقليل حجمه. الحد الأقصى للاستيراد 128 MB وتبقى الملفات داخل مساحة التطبيق.",
+            "المكتبات اختيارية وخارج APK لتقليل حجمه. الحد الأقصى 64 MB للمكتبة و128 MB لجميع المكتبات مجتمعة؛ وتبقى الملفات داخل مساحة التطبيق.",
             11, MUTED, false));
         soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2", PURPLE,
             v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));

@@ -48,7 +48,8 @@ Java_com_sokoon_player_FluidSynthEngine_nativeCreate(JNIEnv *, jclass, jint samp
 
     const int rate = std::max(22050, std::min(48000, static_cast<int>(sampleRate)));
     fluid_settings_setnum(state->settings, "synth.sample-rate", rate);
-    fluid_settings_setnum(state->settings, "synth.gain", 0.65);
+    // Keep headroom for the app's stereo mixer and limiter when many notes overlap.
+    fluid_settings_setnum(state->settings, "synth.gain", 0.25);
     fluid_settings_setint(state->settings, "synth.polyphony", 96);
     fluid_settings_setint(state->settings, "synth.reverb.active", 1);
     fluid_settings_setint(state->settings, "synth.chorus.active", 1);

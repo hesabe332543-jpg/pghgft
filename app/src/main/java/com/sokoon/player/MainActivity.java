@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_WRITE_MUSIC = 81;
     private static final int REQUEST_MIC_RECORD = 82;
     private static final int REQUEST_IMPORT_SAMPLE = 83;
+    private static final int REQUEST_IMPORT_SOUNDFONT = 84;
     private final Handler countInHandler = new Handler(Looper.getMainLooper());
     private MicTakeRecorder micRecorder;
     private ToneGenerator countInTone;
@@ -330,6 +331,104 @@ public final class MainActivity extends Activity {
 
 
 
+    private void importSoundFontFile() {
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");
+            picker.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"application/octet-stream", "audio/*"});
+            startActivityForResult(picker, REQUEST_IMPORT_SOUNDFONT);
+        } catch (Exception e) {
+            toast("تعذر فتح منتقي ملفات مكتبات الصوت.");
+        }
+    }
+
+    private void handleImportedSoundFont(Uri uri) {
+        if (uri == null) return;
+        String displayName = "soundfont.sf2";
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) displayName = cursor.getString(index);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        final String selectedName = displayName;
+        exportExecutor.execute(() -> {
+            try {
+                File imported = SoundFontBank.importFrom(this, uri, selectedName);
+                SoundFontBank.setActive(this, imported);
+                runOnUiThread(() -> {
+                    toast("تم استيراد وتفعيل مكتبة الصوت: " + imported.getName());
+                    if (selectedTab == 3) showTab(3);
+                });
+            } catch (Exception error) {
+                String message = error.getMessage() == null
+                    ? "تعذر استيراد مكتبة الصوت." : error.getMessage();
+                runOnUiThread(() -> toast("فشل استيراد SoundFont: " + message));
+            }
+        });
+    }
+
+    private void showSoundFontManager() {
+        ArrayList<File> fonts;
+        try {
+            fonts = SoundFontBank.list(this);
+        } catch (Exception error) {
+            toast("تعذر قراءة مجلد مكتبات الصوت.");
+            return;
+        }
+        String[] choices = new String[fonts.size() + 1];
+        choices[0] = "المحرك الداخلي فقط";
+        for (int i = 0; i < fonts.size(); i++) {
+            File file = fonts.get(i);
+            String active = SoundFontBank.isActive(this, file) ? " ✓ · نشطة" : "";
+            choices[i + 1] = file.getName() + active + " · " +
+                String.format(java.util.Locale.ROOT, "%.1f MB", file.length() / 1048576.0);
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("مكتبات SoundFont")
+            .setItems(choices, (dialog, which) -> {
+                if (which == 0) {
+                    SoundFontBank.clearActive(this);
+                    toast("عاد التشغيل إلى المحرك الداخلي.");
+                    showTab(3);
+                    return;
+                }
+                File chosen = fonts.get(which - 1);
+                String[] actions = {"تفعيل المكتبة", "حذف المكتبة"};
+                new AlertDialog.Builder(this)
+                    .setTitle(chosen.getName())
+                    .setItems(actions, (actionDialog, action) -> {
+                        if (action == 0) {
+                            try {
+                                SoundFontBank.setActive(this, chosen);
+                                toast("تم تفعيل " + chosen.getName());
+                                showTab(3);
+                            } catch (Exception error) {
+                                toast("تعذر تفعيل المكتبة.");
+                            }
+                        } else {
+                            new AlertDialog.Builder(this)
+                                .setTitle("حذف مكتبة الصوت؟")
+                                .setMessage("سيتم حذف الملف من مساحة التطبيق.")
+                                .setNegativeButton("إلغاء", null)
+                                .setPositiveButton("حذف", (confirm, result) -> {
+                                    SoundFontBank.delete(this, chosen);
+                                    toast("تم حذف المكتبة.");
+                                    showTab(3);
+                                }).show();
+                        }
+                    }).setNegativeButton("إغلاق", null).show();
+            }).setNegativeButton("إغلاق", null).show();
+    }
+
     private void importWavSample() {
         try {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -435,6 +534,9 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_IMPORT_SAMPLE && resultCode == RESULT_OK && data != null)
             handleImportedSample(data.getData());
+        else if (requestCode == REQUEST_IMPORT_SOUNDFONT &&
+                 resultCode == RESULT_OK && data != null)
+            handleImportedSoundFont(data.getData());
     }
 
     private void loadModernDemo() {
@@ -774,10 +876,26 @@ public final class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
         add(box, 0, 12);
+
+        LinearLayout soundFontBox = card();
+        soundFontBox.setPadding(dp(15), dp(15), dp(15), dp(15));
+        soundFontBox.addView(text("مكتبات الآلات الواقعية", 15, GOLD, true));
+        soundFontBox.addView(text("المكتبة النشطة: " + SoundFontBank.getActiveName(this),
+            12, TEXT, true));
+        soundFontBox.addView(text(
+            "استورد SoundFont بصيغة SF2 أو SF3 لتشغيل عينات آلات حقيقية. لا تُضمّن المكتبة داخل APK حتى يبقى حجمه أخف؛ تبقى الملفات في مساحة التطبيق.",
+            11, MUTED, false));
+        soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2 / SF3", PURPLE,
+            v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));
+        add(space(7));
+        soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,
+            v -> showSoundFontManager()), new LinearLayout.LayoutParams(-1, dp(44)));
+        add(soundFontBox, 0, 12);
+
         LinearLayout about = card();
         about.setPadding(dp(15), dp(15), dp(15), dp(15));
         about.addView(text("حول سكون", 15, GOLD, true));
-        about.addView(text("الإصدار الأول · محرك صوت Java · لا يحتاج إلى اتصال إنترنت لتشغيل المقطوعات.", 12, MUTED, false));
+        about.addView(text("محرك Java داخلي مع FluidSynth اختياري لمكتبات SoundFont · يعمل التشغيل دون اتصال بعد استيراد المكتبة.", 12, MUTED, false));
         add(about, 0, 10);
     }
 

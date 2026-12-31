@@ -322,7 +322,7 @@ public final class AudioEngine {
             if (soundFontEngine != null) {
                 for (int i = 0; i < score.events.size(); i++) {
                     ScoreParser.Event event = score.events.get(i);
-                    int channel = midiChannelForTrack(event.trackIndex);
+                    int channel = midiChannelForEvent(event);
                     if (channel >= 0 && canUseSoundFont(event)) {
                         long endFrame = eventStartFrames[i] +
                             Math.max(1L, Math.round(event.durationSeconds * sampleRate));
@@ -587,7 +587,7 @@ public final class AudioEngine {
         static boolean usesSoundFont(ScoreParser.Score score) {
             if (score == null || !FluidSynthEngine.isLibraryAvailable()) return false;
             for (ScoreParser.Event event : score.events) {
-                if (midiChannelForTrack(event.trackIndex) >= 0 &&
+                if (midiChannelForEvent(event) >= 0 &&
                     canUseSoundFont(score, event)) return true;
             }
             return false;
@@ -599,12 +599,16 @@ public final class AudioEngine {
 
         private static boolean canUseSoundFont(ScoreParser.Score score, ScoreParser.Event event) {
             int family = InstrumentCatalog.family(event.instrument);
-            if (event.muted || event.volume <= 0.00001f || family == 20 || family == 30 ||
+            if (event.muted || event.volume <= 0.00001f || family == 30 ||
                 event.glideMs > 0f || event.filterMode != 0 ||
                 event.volumeAutomation != null || event.cutoffAutomation != null ||
                 event.delaySend > 0.00001f ||
                 (event.modulations != null && event.modulations.length > 0))
                 return false;
+            // GM percussion is routed to MIDI channel 10 only when the chosen
+            // SF2 explicitly exposes a drum bank (normally bank 128).
+            if (family == 20 &&
+                (event.soundFontProgram < 0 || event.soundFontBank < 128)) return false;
             if (score.sidechainEnabled && (event.bass || event.kick)) return false;
             if (score.dynamicEqEnabled &&
                 (event.bass || event.kick || event.leadRole ||
@@ -613,20 +617,89 @@ public final class AudioEngine {
             return true;
         }
 
+        private static int midiChannelForEvent(ScoreParser.Event event) {
+            if (InstrumentCatalog.family(event.instrument) == 20) return 9;
+            return midiChannelForTrack(event.trackIndex);
+        }
+
         private static int midiChannelForTrack(int trackIndex) {
             if (trackIndex < 0 || trackIndex >= 15) return -1;
             return trackIndex < 9 ? trackIndex : trackIndex + 1; // reserve MIDI channel 10 for drums
         }
 
         private static int midiKeyForEvent(ScoreParser.Event event, float transposeRatio) {
-            double frequency = event.frequency * Math.max(0.25, Math.min(4.0, transposeRatio));
+            if (InstrumentCatalog.family(event.instrument) == 20) {
+                String drum = event.note == null ? "" :
+                    event.note.toLowerCase(java.util.Locale.ROOT).replace('-', '_').replace(' ', '_');
+                if (drum.matches("^[a-g][#b]?-?\\d+$"))
+                    return midiKeyFromFrequency(event.frequency);
+                switch (drum) {
+                    case "kick": case "kick_drum": case "bass_drum": case "bassdrum":
+                    case "steel_kick": case "hit": return 36;
+                    case "kick2": case "bass_drum_2": return 35;
+                    case "rim": case "side_stick": case "side_snare": return 37;
+                    case "snare": case "snare_drum": case "ghost_snare": return 38;
+                    case "clap": return 39;
+                    case "electric_snare": return 40;
+                    case "closed_hat": case "hat": case "hihat": case "hi_hat":
+                    case "closed_hi_hat": return 42;
+                    case "pedal_hat": case "pedal_hi_hat": return 44;
+                    case "open_hat": case "open_hi_hat": return 46;
+                    case "low_floor_tom": return 43;
+                    case "low_tom": return 45;
+                    case "tom": case "low_mid_tom": return 47;
+                    case "hi_mid_tom": return 48;
+                    case "high_tom": return 50;
+                    case "crash": case "crash_cymbal": return 49;
+                    case "ride": case "ride_cymbal": return 51;
+                    case "china": case "china_cymbal": return 52;
+                    case "ride_bell": return 53;
+                    case "tambourine": return 54;
+                    case "splash": case "splash_cymbal": return 55;
+                    case "cowbell": return 56;
+                    case "crash2": return 57;
+                    case "vibraslap": return 58;
+                    case "bongo": case "bongo_high": return 60;
+                    case "bongo_low": return 61;
+                    case "conga_mute": return 62;
+                    case "conga_open": return 63;
+                    case "conga": return 64;
+                    case "timbales_high": return 65;
+                    case "timbales_low": return 66;
+                    case "agogo_high": return 67;
+                    case "agogo": case "agogo_low": return 68;
+                    case "cabasa": return 69;
+                    case "maracas": return 70;
+                    case "whistle_low": return 71;
+                    case "whistle_high": return 72;
+                    case "guiro_short": return 73;
+                    case "guiro": case "guiro_long": return 74;
+                    case "claves": return 75;
+                    case "woodblock_high": return 76;
+                    case "woodblock": case "woodblock_low": return 77;
+                    case "cuica_mute": return 78;
+                    case "cuica": case "cuica_open": return 79;
+                    case "triangle_mute": return 80;
+                    case "triangle": case "triangle_open": return 81;
+                    default: return 36;
+                }
+            }
+            return midiKeyFromFrequency(event.frequency *
+                Math.max(0.25, Math.min(4.0, transposeRatio)), event.scaleMask);
+        }
+
+        private static int midiKeyFromFrequency(double frequency) {
+            return midiKeyFromFrequency(frequency, 0);
+        }
+
+        private static int midiKeyFromFrequency(double frequency, int scaleMask) {
             int midi = (int)Math.round(69.0 + 12.0 *
                 (Math.log(frequency / 440.0) / Math.log(2.0)));
-            if (event.scaleMask == 0) return Math.max(0, Math.min(127, midi));
+            if (scaleMask == 0) return Math.max(0, Math.min(127, midi));
             int best = midi;
             int bestDistance = Integer.MAX_VALUE;
             for (int candidate = midi - 12; candidate <= midi + 12; candidate++) {
-                if ((event.scaleMask & (1 << Math.floorMod(candidate, 12))) == 0) continue;
+                if ((scaleMask & (1 << Math.floorMod(candidate, 12))) == 0) continue;
                 int distance = Math.abs(candidate - midi);
                 if (distance < bestDistance || (distance == bestDistance && candidate < best)) {
                     best = candidate;
@@ -684,7 +757,10 @@ public final class AudioEngine {
             }
 
             if (soundFontEngine != null && canUseSoundFont(event)) {
-                int channel = midiChannelForTrack(event.trackIndex);
+                int channel = midiChannelForEvent(event);
+                int bank = event.soundFontProgram >= 0 ? event.soundFontBank : 0;
+                int program = event.soundFontProgram >= 0
+                    ? event.soundFontProgram : InstrumentCatalog.gmProgram(event.instrument);
                 int key = midiKeyForEvent(event, transposeRatio);
                 float energyGain = event.energyResponse ? (0.55f + 0.45f * energy) : 1.0f;
                 // event.volume already includes note velocity; keep velocity
@@ -692,10 +768,10 @@ public final class AudioEngine {
                 float trackGain = event.velocity > 0.0001f
                     ? event.volume / event.velocity : event.volume;
                 boolean started = channel >= 0 && soundFontEngine.noteOn(channel,
-                    InstrumentCatalog.gmProgram(event.instrument), key,
+                    bank, program, key,
                     Math.max(1, Math.min(127, Math.round(event.velocity * 127f))),
                     Math.max(0f, Math.min(1f, trackGain * energyGain)),
-                    event.pan, event.reverbSend);
+                    event.pan, event.reverbSend, event.chorusSend);
                 if (started) {
                     soundFontPitchByEvent[eventIndex] = key;
                     soundFontChannelByEvent[eventIndex] = channel;

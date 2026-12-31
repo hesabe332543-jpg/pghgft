@@ -741,11 +741,14 @@ public final class ScoreParser {
                 ("reverb".equals(targetName) || "reverbsend".equals(targetName) ? 4 : 0)));
             float amount = (float)route.optDouble("amount", 0.0);
             float rate = (float)route.optDouble("rateHz", 0.2);
-            float phase = (float)Math.toRadians(route.optDouble("phase", 0.0));
+            double phaseDegrees = route.optDouble("phase", 0.0);
+            float phase = (float)Math.toRadians(phaseDegrees);
             float targetLimit = target == 1 ? 2f : (target == 2 ? 1f : (target == 3 ? 12f : 0.35f));
             if (source == 0 || target == 0 || Float.isNaN(amount) || Float.isInfinite(amount) ||
-                Float.isNaN(rate) || Float.isInfinite(rate) || Math.abs(amount) > targetLimit ||
-                rate < 0.01f || rate > 8f || phase < -6.284f || phase > 6.284f)
+                Float.isNaN(rate) || Float.isInfinite(rate) ||
+                Double.isNaN(phaseDegrees) || Double.isInfinite(phaseDegrees) ||
+                Math.abs(amount) > targetLimit || rate < 0.01f || rate > 8f ||
+                phase < -6.284f || phase > 6.284f)
                 throw new JSONException("إعداد modMatrix غير صالح: تحقق من source وtarget وamount وrateHz.");
             result[i] = new ModulationRoute(source, target, amount, rate, phase);
         }
@@ -785,7 +788,9 @@ public final class ScoreParser {
             case 'B': pitch = 11; break;
             default: throw new JSONException("scale.root يجب أن يكون نغمة مثل C أو F#.");
         }
-        if (note.length() > 1) {
+        if (note.length() > 2)
+            throw new JSONException("scale.root يجب أن يكون نغمة مثل C أو F#.");
+        if (note.length() == 2) {
             if (note.charAt(1) == '#') pitch++;
             else if (note.charAt(1) == 'B') pitch--;
             else throw new JSONException("scale.root يجب أن يكون نغمة مثل C أو F#.");

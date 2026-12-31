@@ -55,6 +55,9 @@ public final class SokoonPlaybackService extends Service {
             @Override public void onError(String message) {
                 mainHandler.post(() -> updateNotification("تعذر تشغيل الصوت: " + message));
             }
+            @Override public void onWarning(String message) {
+                mainHandler.post(() -> updateNotification(message));
+            }
         });
     }
 

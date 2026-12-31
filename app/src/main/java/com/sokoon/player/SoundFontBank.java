@@ -12,7 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
 
-/** Stores optional user-owned SF2/SF3 files outside the APK. */
+/** Stores optional user-owned SF2 banks outside the APK. */
 public final class SoundFontBank {
     private static final String PREFS = "sokoon_settings";
     private static final String KEY_PATH = "active_soundfont_path";
@@ -78,7 +78,12 @@ public final class SoundFontBank {
         byte[] header = new byte[12];
         int headerBytes;
         try (FileInputStream check = new FileInputStream(temporary)) {
-            headerBytes = check.read(header);
+            headerBytes = 0;
+            while (headerBytes < header.length) {
+                int read = check.read(header, headerBytes, header.length - headerBytes);
+                if (read < 0) break;
+                headerBytes += read;
+            }
         } catch (Exception error) {
             temporary.delete();
             throw error;

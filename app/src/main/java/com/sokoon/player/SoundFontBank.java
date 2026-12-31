@@ -3,6 +3,7 @@ package com.sokoon.player;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.StatFs;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
@@ -19,6 +20,8 @@ public final class SoundFontBank {
     private static final String KEY_NAME = "active_soundfont_name";
     // Keep imports reasonable for mid-range phones; banks stay outside the APK.
     private static final long MAX_BYTES = 128L * 1024L * 1024L;
+    private static final long MAX_TOTAL_BYTES = 256L * 1024L * 1024L;
+    private static final long MIN_FREE_BYTES = 4L * 1024L * 1024L;
 
     private SoundFontBank() {}
 
@@ -59,6 +62,9 @@ public final class SoundFontBank {
                 total += count;
                 if (total > MAX_BYTES)
                     throw new IllegalArgumentException("حجم مكتبة الصوت يتجاوز 128 MB.");
+                StatFs storage = new StatFs(dir.getAbsolutePath());
+                if (storage.getAvailableBytes() < MIN_FREE_BYTES + count)
+                    throw new IllegalStateException("المساحة المتاحة في الهاتف لا تكفي لاستيراد المكتبة بأمان.");
                 output.write(buffer, 0, count);
             }
             output.flush();
@@ -96,6 +102,19 @@ public final class SoundFontBank {
             temporary.delete();
             throw new IllegalArgumentException("الملف ليس SoundFont 2 صحيحًا (RIFF/sfbk).");
         }
+        long installedBytes = 0L;
+        File[] installedBanks = dir.listFiles(file ->
+            file.isFile() && file.getName().toLowerCase(Locale.ROOT).endsWith(".sf2") &&
+            !file.getAbsolutePath().equals(destination.getAbsolutePath()));
+        if (installedBanks != null) {
+            for (File bank : installedBanks) installedBytes += bank.length();
+        }
+        if (installedBytes + total > MAX_TOTAL_BYTES) {
+            //noinspection ResultOfMethodCallIgnored
+            temporary.delete();
+            throw new IllegalArgumentException("إجمالي مكتبات SoundFont لا يمكن أن يتجاوز 256 MB. احذف مكتبة قديمة أولًا.");
+        }
+
         if (backup.exists()) backup.delete();
         if (destination.exists() && !destination.renameTo(backup)) {
             temporary.delete();

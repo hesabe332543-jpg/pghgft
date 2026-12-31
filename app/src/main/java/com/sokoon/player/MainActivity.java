@@ -316,13 +316,14 @@ public final class MainActivity extends Activity {
         add(actionButton("العينات المستوردة وطريقة استخدامها", PANEL_2, v -> showImportedSamples()), 0, 8);
         add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
         add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
+        add(actionButton("تجربة محرك V3 · Dynamic EQ / Mod / Groove / Scale", GOLD, v -> loadAdvancedDemo()), 0, 8);
         add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
         add(actionButton("مقارنة A/B · حفظ ومقارنة نسختين", PANEL_2, v -> showABControls()), 0, 8);
         add(actionButton("تسجيل صوت فوق الإيقاع · عد 4 نبضات", GOLD, v -> toggleVocalTake()), 0, 8);
         add(actionButton("حفظ WAV في تطبيقات الموسيقى", GOLD, v -> exportWavDialog()), 0, 8);
         add(actionButton("تحكم بالمسارات · Mute / Solo", PANEL_2, v -> showTrackControls()), 0, 8);
         status = text("قاموس " + InstrumentCatalog.size() +
-            " اسم آلة · 64 صوتًا متزامنًا · Velocity وSidechain وGlide وFX · مقاطع متكررة · عينات طبول قصيرة.", 11, MUTED, false);
+            " اسم آلة · 64 صوتًا متزامنًا · Velocity Layers وMod Matrix وScale Lock وDynamic EQ · عينات WAV.", 11, MUTED, false);
         add(status, 0, 10);
         add(actionButton("عرض قاموس الآلات الموسيقية", PANEL_2, v -> showInstrumentCatalog()), 0, 8);
     }
@@ -467,6 +468,23 @@ public final class MainActivity extends Activity {
             toast("تم تحميل Patterns وSwing وAuto-Fill وEnergy");
         } catch (Exception e) {
             toast("تعذر تحميل تجربة V2: " + e.getMessage());
+        }
+    }
+
+    private void loadAdvancedDemo() {
+        if (editor == null) return;
+        try (InputStream input = getAssets().open("advanced-engine-v3.json");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            String raw = output.toString("UTF-8");
+            editor.setText(raw);
+            prefs.edit().putString("last_score", raw).apply();
+            if (status != null) status.setText("تم تحميل مثال V3: Dynamic EQ وMod Matrix وGroove Maps وScale Lock والطبقات الصوتية.");
+            toast("تم تحميل مثال المحرك V3. افحصه ثم شغّله.");
+        } catch (Exception e) {
+            toast("تعذر تحميل مثال V3: " + e.getMessage());
         }
     }
 

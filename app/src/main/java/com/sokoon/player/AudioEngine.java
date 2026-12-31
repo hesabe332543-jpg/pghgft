@@ -52,6 +52,10 @@ public final class AudioEngine {
         Mixer mixer = activeMixer;
         return mixer != null && mixer.toggleLoopBars(bars);
     }
+    public boolean isLoopEnabled() {
+        Mixer mixer = activeMixer;
+        return mixer != null && mixer.isLoopEnabled();
+    }
 
     public synchronized void play(ScoreParser.Score score) {
         stop();
@@ -249,6 +253,7 @@ public final class AudioEngine {
         }
 
         long getFramePosition() { return framePosition; }
+        boolean isLoopEnabled() { return loopEnabled; }
         int getStolenVoiceCount() { return stolenVoiceCount; }
 
         boolean requestCue(String name) {
@@ -296,6 +301,9 @@ public final class AudioEngine {
         }
 
         boolean isFinished() {
+            // A live loop or queued cue is still scheduled work, even when the
+            // current pass has consumed its final event.
+            if (loopEnabled || pendingCueTargetFrame >= 0) return false;
             if (eventCursor < score.events.size()) return false;
             for (Voice voice : voices) if (voice.active) return false;
             return fxTailFrames <= 0;

@@ -20,6 +20,7 @@ public final class AudioEngine {
         void onFinished();
         default void onError(String message) {}
         default void onWarning(String message) {}
+        default void onEngineReady(String engineStatus) {}
     }
 
     static final int SAMPLE_RATE = 44100;
@@ -34,12 +35,14 @@ public final class AudioEngine {
     private volatile long renderedFrames = 0;
     private volatile AudioTrack track;
     private volatile String soundFontPath;
+    private volatile boolean soundFontOnlyMode = false;
     private volatile Thread worker;
     private volatile Mixer activeMixer;
     private Listener listener;
 
     public synchronized void setListener(Listener listener) { this.listener = listener; }
     public void setSoundFontPath(String path) { soundFontPath = path; }
+    public void setSoundFontOnlyMode(boolean enabled) { soundFontOnlyMode = enabled; }
     public void setVolume(float value) { masterVolume = Math.max(0f, Math.min(1f, value)); }
     public float getVolume() { return masterVolume; }
     public void setEnergy(float value) { masterEnergy = Math.max(0f, Math.min(1f, value)); }
@@ -137,11 +140,13 @@ public final class AudioEngine {
         Mixer mixer = null;
         try {
             // Build and preload the mixer on the audio worker, never on the UI thread.
-            mixer = new Mixer(score, SAMPLE_RATE, soundFontPath);
+            mixer = new Mixer(score, SAMPLE_RATE, soundFontPath, soundFontOnlyMode);
             activeMixer = mixer;
-            if (mixer.getSoundFontWarning() != null) {
-                Listener callback = listener;
-                if (callback != null) callback.onWarning(mixer.getSoundFontWarning());
+            Listener callback = listener;
+            if (callback != null) {
+                callback.onEngineReady(mixer.getEngineStatus());
+                if (mixer.getSoundFontWarning() != null)
+                    callback.onWarning(mixer.getSoundFontWarning());
             }
             local.play();
             while (running.get()) {
@@ -234,6 +239,8 @@ public final class AudioEngine {
         private final int sampleRate;
         private final FluidSynthEngine soundFontEngine;
         private final String soundFontWarning;
+        private final boolean soundFontOnlyMode;
+        private final String engineStatus;
         private final int[] soundFontPitchByEvent;
         private final int[] soundFontChannelByEvent;
         private final SoundFontNoteOff[] soundFontNoteOffs;
@@ -270,15 +277,40 @@ public final class AudioEngine {
         private long loopEndFrame = -1;
 
         Mixer(ScoreParser.Score score, int sampleRate) {
-            this(score, sampleRate, null);
+            this(score, sampleRate, null, false);
         }
 
         Mixer(ScoreParser.Score score, int sampleRate, String soundFontPath) {
+            this(score, sampleRate, soundFontPath, false);
+        }
+
+        Mixer(ScoreParser.Score score, int sampleRate, String soundFontPath,
+              boolean soundFontOnlyMode) {
             this.score = score;
             this.sampleRate = sampleRate;
+            this.soundFontOnlyMode = soundFontOnlyMode;
             FluidSynthEngine loadedSoundFont = null;
             String loadWarning = null;
-            if (soundFontPath != null && !soundFontPath.trim().isEmpty() && usesSoundFont(score)) {
+
+            if (soundFontOnlyMode) {
+                if (soundFontPath == null || soundFontPath.trim().isEmpty())
+                    throw new IllegalStateException("وضع SoundFont فقط مفعّل، لكن لم يتم اختيار مكتبة SF2. استورد مكتبة ثم فعّلها.");
+                if (!FluidSynthEngine.isLibraryAvailable())
+                    throw new IllegalStateException("مكتبة FluidSynth الأصلية غير متاحة في هذا البناء. لن يتم تشغيل المحرك الداخلي بدلًا منها.");
+                String unsupportedInstrument = firstUnsupportedSoundFontEvent(score);
+                if (unsupportedInstrument != null)
+                    throw new IllegalArgumentException("وضع SoundFont فقط لا يستطيع تشغيل الآلة «" +
+                        unsupportedInstrument + "» أو إحدى ميزاتها الحالية. أزل مؤثرات Glide / Filter / Automation / Modulation عنها، أو أوقف وضع SoundFont فقط.");
+                if (!usesSoundFont(score))
+                    throw new IllegalArgumentException("لا توجد نغمات قابلة للتشغيل في هذه المقطوعة عبر SoundFont.");
+                try {
+                    loadedSoundFont = new FluidSynthEngine(soundFontPath, sampleRate);
+                } catch (RuntimeException error) {
+                    throw new IllegalStateException("تعذر تحميل SoundFont: " +
+                        (error.getMessage() == null ? "ملف غير صالح" : error.getMessage()) +
+                        ". لم يتم الرجوع إلى المحرك الداخلي لأن وضع SoundFont فقط مفعّل.", error);
+                }
+            } else if (soundFontPath != null && !soundFontPath.trim().isEmpty() && usesSoundFont(score)) {
                 try {
                     loadedSoundFont = new FluidSynthEngine(soundFontPath, sampleRate);
                 } catch (RuntimeException error) {
@@ -289,6 +321,10 @@ public final class AudioEngine {
             }
             this.soundFontEngine = loadedSoundFont;
             this.soundFontWarning = loadWarning;
+            String bankName = soundFontPath == null ? "" : new java.io.File(soundFontPath).getName();
+            this.engineStatus = loadedSoundFont == null
+                ? "محرك سكون الداخلي"
+                : (soundFontOnlyMode ? "SoundFont فقط · " : "FluidSynth مع التوافق الداخلي · ") + bankName;
             this.framesPerBar = Math.max(1L, Math.round((60.0 / score.bpm) * score.beatsPerBar * sampleRate));
             for (java.util.Map.Entry<String, Double> cue : score.cuePoints.entrySet())
                 cueFrames.put(cue.getKey(), Math.max(0L, Math.round(cue.getValue() * 60.0 / score.bpm * sampleRate)));
@@ -593,6 +629,16 @@ public final class AudioEngine {
             return false;
         }
 
+        private static String firstUnsupportedSoundFontEvent(ScoreParser.Score score) {
+            if (score == null) return "المقطوعة فارغة";
+            for (ScoreParser.Event event : score.events) {
+                if (event.muted || event.volume <= 0.00001f) continue;
+                if (midiChannelForEvent(event) < 0 || !canUseSoundFont(score, event))
+                    return event.instrument == null ? "آلة غير معروفة" : event.instrument;
+            }
+            return null;
+        }
+
         private boolean canUseSoundFont(ScoreParser.Event event) {
             return canUseSoundFont(score, event);
         }
@@ -710,6 +756,7 @@ public final class AudioEngine {
         }
 
         String getSoundFontWarning() { return soundFontWarning; }
+        String getEngineStatus() { return engineStatus; }
 
         void close() {
             if (soundFontEngine != null) soundFontEngine.close();
@@ -780,7 +827,14 @@ public final class AudioEngine {
                     activeSoundFontNotes++;
                     return;
                 }
+                if (soundFontOnlyMode)
+                    throw new IllegalStateException("مكتبة SoundFont لا تحتوي الصوت المطلوب للآلة «" +
+                        event.instrument + "» (بنك " + bank + "، برنامج " + program + "). لم يتم استخدام المحرك الداخلي.");
             }
+
+            if (soundFontOnlyMode)
+                throw new IllegalStateException("تعذّر إرسال الآلة «" + event.instrument +
+                    "» إلى محرك SoundFont. لم يتم استخدام المحرك الداخلي.");
 
             Voice selected = null;
             for (Voice voice : voices) {

@@ -1042,7 +1042,7 @@ public final class MainActivity extends Activity {
             ? "الوضع الحالي: SoundFont فقط. لن يعمل مولّد الأصوات الداخلي كبديل."
             : "الوضع الحالي: محرك سكون الداخلي.",
             12, soundFontOnlyMode ? GREEN : GOLD, true));
-        soundFontBox.addView(text("آخر حالة فعلية: " + prefs.getString("last_engine_status", "لم يتم تشغيل مقطوعة بعد."),
+        soundFontBox.addView(text("حالة المحرك: " + prefs.getString("last_engine_status", "لم يتم تشغيل مقطوعة بعد."),
             11, MUTED, false));
         soundFontBox.addView(actionButton(soundFontOnlyMode
             ? "إيقاف SoundFont والعودة إلى محرك سكون"
@@ -1056,10 +1056,14 @@ public final class MainActivity extends Activity {
                         toast("استورد مكتبة SF2 واخترها كمكتبة نشطة أولًا.");
                         return;
                     }
-                    prefs.edit().putBoolean("soundfont_only_mode", true).apply();
+                    prefs.edit().putBoolean("soundfont_only_mode", true)
+                        .putString("last_engine_status", "بانتظار تشغيل مقطوعة للتحقق من SoundFont.")
+                        .apply();
                     toast("تم تفعيل SoundFont فقط. أوقف المقطوعة الحالية ثم شغّلها من جديد.");
                 } else {
-                    prefs.edit().putBoolean("soundfont_only_mode", false).apply();
+                    prefs.edit().putBoolean("soundfont_only_mode", false)
+                        .putString("last_engine_status", "بانتظار تشغيل مقطوعة بمحرك سكون الداخلي.")
+                        .apply();
                     toast("تمت العودة إلى محرك سكون الداخلي للمقطوعة التالية.");
                 }
                 showTab(3);

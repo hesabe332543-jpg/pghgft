@@ -55,7 +55,7 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
           unzip -Z1 "$APK" > /tmp/sokoon-apk-files.txt
           for ABI in arm64-v8a armeabi-v7a; do
-            for LIB in libsokoon_fluidsynth.so libfluidsynth.so; do
+            for LIB in libsokoon_fluidsynth.so libfluidsynth.so libc++_shared.so; do
               ENTRY="lib/$ABI/$LIB"
               if ! grep -Fxq "$ENTRY" /tmp/sokoon-apk-files.txt; then
                 echo "Missing native library in APK: $ENTRY"

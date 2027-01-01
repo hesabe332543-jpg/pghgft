@@ -115,3 +115,11 @@ def extractFluidSynthRuntime = tasks.register('extractFluidSynthRuntime') {
 tasks.named('preBuild').configure {
     dependsOn(extractFluidSynthRuntime)
 }
+
+// Ensure the native merge/package tasks cannot start before the shared
+// FluidSynth dependency has been extracted to jniLibs.
+tasks.configureEach { task ->
+    if (task.name.startsWith('merge') && task.name.endsWith('NativeLibs')) {
+        task.dependsOn(extractFluidSynthRuntime)
+    }
+}

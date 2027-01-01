@@ -339,11 +339,13 @@ public final class AudioEngine {
             this.fxRight = new float[fxSize];
             this.fxDelayLeft = Math.max(1, (int)(sampleRate * 0.091));
             this.fxDelayRight = Math.max(1, (int)(sampleRate * 0.137));
-            DrumSampleBank.preload(score.events, sampleRate);
-            SampleWavBank.preload(score.events, sampleRate);
-            boolean hasBass = false;
-            for (ScoreParser.Event event : score.events) hasBass |= event.bass;
-            BassSampleBank.preload(sampleRate, hasBass);
+            if (!soundFontOnlyMode) {
+                DrumSampleBank.preload(score.events, sampleRate);
+                SampleWavBank.preload(score.events, sampleRate);
+                boolean hasBass = false;
+                for (ScoreParser.Event event : score.events) hasBass |= event.bass;
+                BassSampleBank.preload(sampleRate, hasBass);
+            }
             this.eventStartFrames = new long[score.events.size()];
             for (int i = 0; i < score.events.size(); i++) {
                 eventStartFrames[i] = Math.max(0L,

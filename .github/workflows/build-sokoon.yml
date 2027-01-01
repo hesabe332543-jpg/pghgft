@@ -46,7 +46,20 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build installable debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        run: gradle --no-daemon --stacktrace clean :app:assembleDebug
+
+      - name: Verify FluidSynth runtime extraction before APK packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          for ABI in arm64-v8a armeabi-v7a; do
+            LIB="app/build/generated/fluidsynthJniLibs/$ABI/libfluidsynth.so"
+            if [[ ! -s "$LIB" ]]; then
+              echo "FluidSynth runtime was not extracted for $ABI: $LIB"
+              exit 1
+            fi
+            ls -lh "$LIB"
+          done
 
       - name: Verify FluidSynth native libraries are packaged for both ARM ABIs
         shell: bash

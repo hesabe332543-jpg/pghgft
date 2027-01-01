@@ -1,6 +1,8 @@
 name: Build Sokoon Android APK
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -53,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           for ABI in arm64-v8a armeabi-v7a; do
-            LIB="app/build/generated/fluidsynthJniLibs/$ABI/libfluidsynth.so"
+            LIB="app/src/main/jniLibs/$ABI/libfluidsynth.so"
             if [[ ! -s "$LIB" ]]; then
               echo "FluidSynth runtime was not extracted for $ABI: $LIB"
               exit 1

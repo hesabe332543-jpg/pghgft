@@ -1032,8 +1032,8 @@ public final class MainActivity extends Activity {
             11, MUTED, false));
         soundFontBox.addView(text(
             (FluidSynthEngine.isLibraryAvailable()
-                ? "المحرك الأصلي جاهز: "
-                : "المحرك الأصلي غير جاهز: ") + FluidSynthEngine.getLibraryDiagnostic(),
+                ? "تم تحميل المكتبتين الأصليتين: "
+                : "فشل تحميل المكتبات الأصلية: ") + FluidSynthEngine.getLibraryDiagnostic(),
             11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
         soundFontBox.addView(text(
             "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. الطبول تحتاج بنك إيقاع GM داخل المكتبة. الحد 64 MB للمكتبة و128 MB للمجموع.",

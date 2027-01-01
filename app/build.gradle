@@ -87,7 +87,7 @@ def extractFluidSynthRuntime = tasks.register('extractFluidSynthRuntime') {
     doLast {
         delete(outputDir.get().asFile)
 
-        copy {
+        project.copy {
             from(configurations.fluidsynthRuntimeAar.collect { aarFile -> zipTree(aarFile) })
             include 'prefab/modules/fluidsynth/libs/android.arm64-v8a/libfluidsynth.so'
             include 'prefab/modules/fluidsynth/libs/android.armeabi-v7a/libfluidsynth.so'

@@ -3,9 +3,8 @@ plugins {
 }
 
 configurations {
-    // The FluidSynth AAR publishes its shared binary under Prefab metadata.
-    // CMake can link it, but we also extract it into jniLibs so Android's
-    // dynamic loader can find libfluidsynth.so at runtime.
+    // Resolve the exact AAR separately so we can extract its Prefab runtime
+    // shared object into Android's standard jniLibs source directory.
     fluidsynthRuntimeAar {
         canBeConsumed = false
         canBeResolved = true
@@ -22,8 +21,8 @@ android {
         applicationId 'com.sokoon.player'
         minSdk 23
         targetSdk 35
-        versionCode 5
-        versionName '1.3.1'
+        versionCode 6
+        versionName '1.3.2'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -41,13 +40,8 @@ android {
         prefab true
     }
 
-    sourceSets {
-        main {
-            // Populated by extractFluidSynthRuntime before every build.
-            jniLibs.srcDir("$buildDir/generated/fluidsynthJniLibs")
-        }
-    }
-
+    // app/src/main/jniLibs/<ABI> is the standard Android runtime packaging path.
+    // The extraction task below populates it before native library merge tasks.
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
@@ -76,38 +70,54 @@ dependencies {
     fluidsynthRuntimeAar 'net.volcanomobile.fluidsynth-android:fluidsynth-android:2.4.6@aar'
 }
 
-// Prefab is used for native linking, but the AAR's Prefab .so is not ending
-// up in the final APK's /lib/<abi>/ directory on the user's device.
-// Copy the exact AAR binaries into the app's jniLibs source set as well.
+// Prefab supplies the native binary for CMake linking. Android's APK runtime
+// loader additionally needs the binary under jni/<ABI>, so copy it to the
+// conventional src/main/jniLibs folder (which AGP always merges into the APK).
 def extractFluidSynthRuntime = tasks.register('extractFluidSynthRuntime') {
-    def outputDir = layout.buildDirectory.dir('generated/fluidsynthJniLibs')
+    def jniRoot = file('src/main/jniLibs')
     inputs.files(configurations.fluidsynthRuntimeAar)
-    outputs.dir(outputDir)
+    outputs.files(
+        file("${jniRoot}/arm64-v8a/libfluidsynth.so"),
+        file("${jniRoot}/armeabi-v7a/libfluidsynth.so")
+    )
 
     doLast {
-        project.delete(outputDir.get().asFile)
-
-        project.copy {
-            from(configurations.fluidsynthRuntimeAar.collect { aarFile -> zipTree(aarFile) })
-            include 'prefab/modules/fluidsynth/libs/android.arm64-v8a/libfluidsynth.so'
-            include 'prefab/modules/fluidsynth/libs/android.armeabi-v7a/libfluidsynth.so'
-            eachFile { details ->
-                details.path = details.path.replace(
-                    'prefab/modules/fluidsynth/libs/android.', '')
-            }
-            includeEmptyDirs = false
-            into outputDir.get().asFile
+        def aarFiles = configurations.fluidsynthRuntimeAar.files
+        if (aarFiles.size() != 1) {
+            throw new GradleException(
+                "Expected exactly one FluidSynth AAR, found ${aarFiles.size()}: ${aarFiles}"
+            )
         }
 
+        def aarTree = zipTree(aarFiles.iterator().next())
         ['arm64-v8a', 'armeabi-v7a'].each { abi ->
-            File library = new File(outputDir.get().asFile, "${abi}/libfluidsynth.so")
-            if (!library.isFile() || library.length() == 0L) {
+            def prefabPath =
+                "prefab/modules/fluidsynth/libs/android.${abi}/libfluidsynth.so"
+            def matches = aarTree.matching { include prefabPath }.files
+            if (matches.size() != 1) {
                 throw new GradleException(
-                    "FluidSynth AAR did not provide a runtime library for ${abi}. " +
-                    "Expected prefab/modules/fluidsynth/libs/android.${abi}/libfluidsynth.so"
+                    "FluidSynth AAR is missing exactly one runtime library at ${prefabPath}; " +
+                    "found ${matches.size()}. Cannot make a working SoundFont APK."
                 )
             }
-            logger.lifecycle("Prepared FluidSynth runtime: ${library} (${library.length()} bytes)")
+
+            def abiDir = new File(jniRoot, abi)
+            project.delete(abiDir)
+            project.copy {
+                from matches.iterator().next()
+                into abiDir
+            }
+
+            def packagedSource = new File(abiDir, 'libfluidsynth.so')
+            if (!packagedSource.isFile() || packagedSource.length() < 1024L) {
+                throw new GradleException(
+                    "FluidSynth runtime extraction failed for ${abi}: ${packagedSource}"
+                )
+            }
+            logger.lifecycle(
+                "FluidSynth runtime ready for ${abi}: ${packagedSource} " +
+                "(${packagedSource.length()} bytes)"
+            )
         }
     }
 }
@@ -116,10 +126,10 @@ tasks.named('preBuild').configure {
     dependsOn(extractFluidSynthRuntime)
 }
 
-// Ensure the native merge/package tasks cannot start before the shared
-// FluidSynth dependency has been extracted to jniLibs.
+// Explicit dependency for the Android Gradle Plugin's JNI merge tasks.
 tasks.configureEach { task ->
-    if (task.name.startsWith('merge') && task.name.endsWith('NativeLibs')) {
+    if (task.name.startsWith('merge') &&
+        (task.name.endsWith('JniLibFolders') || task.name.endsWith('NativeLibs'))) {
         task.dependsOn(extractFluidSynthRuntime)
     }
 }

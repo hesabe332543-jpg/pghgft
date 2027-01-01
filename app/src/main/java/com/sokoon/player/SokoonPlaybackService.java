@@ -53,10 +53,19 @@ public final class SokoonPlaybackService extends Service {
                 mainHandler.post(() -> updateNotification("انتهت المقطوعة"));
             }
             @Override public void onError(String message) {
+                getSharedPreferences("sokoon_settings", MODE_PRIVATE).edit()
+                    .putString("last_engine_status", "فشل التشغيل: " + message).apply();
                 mainHandler.post(() -> updateNotification("تعذر تشغيل الصوت: " + message));
             }
             @Override public void onWarning(String message) {
+                getSharedPreferences("sokoon_settings", MODE_PRIVATE).edit()
+                    .putString("last_engine_status", message).apply();
                 mainHandler.post(() -> updateNotification(message));
+            }
+            @Override public void onEngineReady(String engineStatus) {
+                getSharedPreferences("sokoon_settings", MODE_PRIVATE).edit()
+                    .putString("last_engine_status", "نشط فعليًا: " + engineStatus).apply();
+                mainHandler.post(() -> updateNotification("يعزف الآن · " + engineStatus));
             }
         });
     }
@@ -83,7 +92,10 @@ public final class SokoonPlaybackService extends Service {
                         engine.setVolume(volume);
                         engine.setEnergy(energy);
                         engine.setLiveTranspose(transpose);
-                        engine.setSoundFontPath(SoundFontBank.getActivePath(this));
+                        boolean soundFontOnly = getSharedPreferences("sokoon_settings", MODE_PRIVATE)
+                            .getBoolean("soundfont_only_mode", false);
+                        engine.setSoundFontOnlyMode(soundFontOnly);
+                        engine.setSoundFontPath(soundFontOnly ? SoundFontBank.getActivePath(this) : null);
                         engine.play(score);
                     }
                     mainHandler.post(() -> {

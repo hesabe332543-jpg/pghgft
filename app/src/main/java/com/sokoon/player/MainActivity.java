@@ -368,7 +368,7 @@ public final class MainActivity extends Activity {
                 File imported = SoundFontBank.importFrom(this, uri, selectedName);
                 SoundFontBank.setActive(this, imported);
                 runOnUiThread(() -> {
-                    toast("تم استيراد " + imported.getName() + " وتفعيلها للمقطوعة التالية.");
+                    toast("تم استيراد " + imported.getName() + " وتعيينها كمكتبة نشطة. فعّل وضع SoundFont من الإعدادات لاستخدامها بدل المحرك الداخلي.");
                     if (selectedTab == 3) showTab(3);
                 });
             } catch (Exception error) {
@@ -400,7 +400,8 @@ public final class MainActivity extends Activity {
             .setItems(choices, (dialog, which) -> {
                 if (which == 0) {
                     SoundFontBank.clearActive(this);
-                    toast("سيستخدم المحرك الداخلي عند تشغيل المقطوعة التالية.");
+                    prefs.edit().putBoolean("soundfont_only_mode", false).apply();
+                    toast("تم اختيار المحرك الداخلي.");
                     showTab(3);
                     return;
                 }
@@ -412,7 +413,7 @@ public final class MainActivity extends Activity {
                         if (action == 0) {
                             try {
                                 SoundFontBank.setActive(this, chosen);
-                                toast("تم تفعيل " + chosen.getName() + " للمقطوعة التالية.");
+                                toast("تم اختيار " + chosen.getName() + ". فعّل زر SoundFont فقط لاستخدامه بدل المحرك الداخلي.");
                                 showTab(3);
                             } catch (Exception error) {
                                 toast("تعذر تفعيل المكتبة.");
@@ -424,6 +425,8 @@ public final class MainActivity extends Activity {
                                 .setNegativeButton("إلغاء", null)
                                 .setPositiveButton("حذف", (confirm, result) -> {
                                     SoundFontBank.delete(this, chosen);
+                                    if (SoundFontBank.getActivePath(this) == null)
+                                        prefs.edit().putBoolean("soundfont_only_mode", false).apply();
                                     toast("تم حذف المكتبة.");
                                     showTab(3);
                                 }).show();
@@ -1032,8 +1035,39 @@ public final class MainActivity extends Activity {
                 : "المحرك الأصلي غير متاح في هذا البناء؛ سيستمر المحرك الداخلي بالعمل حتى تثبيت نسخة تحتوي FluidSynth.",
             11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
         soundFontBox.addView(text(
-            "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. نوع الآلة يُختار تلقائيًا من حقل instrument في كود المقطوعة؛ الطبول تحاول استخدام بنك GM 128. الحد 64 MB للمكتبة و128 MB للمجموع.",
+            "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. الطبول تحتاج بنك إيقاع GM داخل المكتبة. الحد 64 MB للمكتبة و128 MB للمجموع.",
             11, MUTED, false));
+        boolean soundFontOnlyMode = prefs.getBoolean("soundfont_only_mode", false);
+        soundFontBox.addView(text(soundFontOnlyMode
+            ? "الوضع الحالي: SoundFont فقط. لن يعمل مولّد الأصوات الداخلي كبديل."
+            : "الوضع الحالي: محرك سكون الداخلي.",
+            12, soundFontOnlyMode ? GREEN : GOLD, true));
+        soundFontBox.addView(text("آخر حالة فعلية: " + prefs.getString("last_engine_status", "لم يتم تشغيل مقطوعة بعد."),
+            11, MUTED, false));
+        soundFontBox.addView(actionButton(soundFontOnlyMode
+            ? "إيقاف SoundFont والعودة إلى محرك سكون"
+            : "تشغيل SoundFont بدل المحرك الداخلي", soundFontOnlyMode ? PANEL_2 : PURPLE, v -> {
+                if (!soundFontOnlyMode) {
+                    if (!FluidSynthEngine.isLibraryAvailable()) {
+                        toast("محرك FluidSynth غير متاح داخل نسخة التطبيق الحالية.");
+                        return;
+                    }
+                    if (SoundFontBank.getActivePath(this) == null) {
+                        toast("استورد مكتبة SF2 واخترها كمكتبة نشطة أولًا.");
+                        return;
+                    }
+                    prefs.edit().putBoolean("soundfont_only_mode", true).apply();
+                    toast("تم تفعيل SoundFont فقط. أوقف المقطوعة الحالية ثم شغّلها من جديد.");
+                } else {
+                    prefs.edit().putBoolean("soundfont_only_mode", false).apply();
+                    toast("تمت العودة إلى محرك سكون الداخلي للمقطوعة التالية.");
+                }
+                showTab(3);
+            }), new LinearLayout.LayoutParams(-1, dp(48)));
+        soundFontBox.addView(text(
+            "في وضع SoundFont فقط، تُمنع الأصوات الاصطناعية الداخلية. إذا كانت آلة أو ميزة غير مدعومة فستظهر رسالة خطأ بدل تبديل المحرك تلقائيًا. الطبول تعتمد على بنك الإيقاع الموجود داخل SF2.",
+            11, MUTED, false));
+        soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2", PURPLE,
             v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));

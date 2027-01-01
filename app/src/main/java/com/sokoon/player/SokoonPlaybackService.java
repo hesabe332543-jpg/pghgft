@@ -85,15 +85,16 @@ public final class SokoonPlaybackService extends Service {
             scoreExecutor.execute(() -> {
                 try {
                     ScoreParser.Score score = ScoreParser.parse(json);
-                    SampleWavBank.preload(score.events, AudioEngine.SAMPLE_RATE);
+                    boolean soundFontOnly = getSharedPreferences("sokoon_settings", MODE_PRIVATE)
+                        .getBoolean("soundfont_only_mode", false);
+                    if (!soundFontOnly)
+                        SampleWavBank.preload(score.events, AudioEngine.SAMPLE_RATE);
                     synchronized (playbackLock) {
                         if (token != requestGeneration.get()) return;
                         currentTitle = score.title;
                         engine.setVolume(volume);
                         engine.setEnergy(energy);
                         engine.setLiveTranspose(transpose);
-                        boolean soundFontOnly = getSharedPreferences("sokoon_settings", MODE_PRIVATE)
-                            .getBoolean("soundfont_only_mode", false);
                         engine.setSoundFontOnlyMode(soundFontOnly);
                         engine.setSoundFontPath(soundFontOnly ? SoundFontBank.getActivePath(this) : null);
                         engine.play(score);

@@ -613,7 +613,8 @@ public final class MainActivity extends Activity {
                 if (!hasBank) {
                     status.setText("تم تحميل الاختبار. استورد مكتبة SF2 من الإعدادات ثم شغّله.");
                 } else if (!nativeReady) {
-                    status.setText("المكتبة موجودة، لكن محرك FluidSynth غير متاح في هذا البناء؛ سيستخدم المثال الأصوات الداخلية.");
+                    status.setText("ملف SF2 موجود، لكن فشل تحميل المحرك الأصلي: " +
+                        FluidSynthEngine.getLibraryDiagnostic());
                 } else {
                     status.setText("مثال SoundFont جاهز. شغّله لسماع البيانو والوتريات والناي والجيتار والـPad.");
                 }
@@ -621,7 +622,7 @@ public final class MainActivity extends Activity {
             if (!hasBank)
                 toast("استورد مكتبة SF2 من الإعدادات أولًا، ثم شغّل المثال.");
             else if (!nativeReady)
-                toast("المحرك الأصلي غير متاح؛ سيعمل المثال بالمحرك الداخلي.");
+                toast("فشل تحميل المحرك الأصلي: " + FluidSynthEngine.getLibraryDiagnostic());
             else
                 toast("تم إدراج اختبار مكتبة SoundFont.");
         } catch (Exception error) {
@@ -1030,9 +1031,9 @@ public final class MainActivity extends Activity {
             String.format(java.util.Locale.ROOT, "%.1f MB", installedSoundFontBytes / 1048576.0),
             11, MUTED, false));
         soundFontBox.addView(text(
-            FluidSynthEngine.isLibraryAvailable()
-                ? "محرك FluidSynth جاهز. استورد مكتبة SF2 لتشغيل عينات آلات حقيقية."
-                : "المحرك الأصلي غير متاح في هذا البناء؛ سيستمر المحرك الداخلي بالعمل حتى تثبيت نسخة تحتوي FluidSynth.",
+            (FluidSynthEngine.isLibraryAvailable()
+                ? "المحرك الأصلي جاهز: "
+                : "المحرك الأصلي غير جاهز: ") + FluidSynthEngine.getLibraryDiagnostic(),
             11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
         soundFontBox.addView(text(
             "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. الطبول تحتاج بنك إيقاع GM داخل المكتبة. الحد 64 MB للمكتبة و128 MB للمجموع.",
@@ -1049,7 +1050,7 @@ public final class MainActivity extends Activity {
             : "تشغيل SoundFont بدل المحرك الداخلي", soundFontOnlyMode ? PANEL_2 : PURPLE, v -> {
                 if (!soundFontOnlyMode) {
                     if (!FluidSynthEngine.isLibraryAvailable()) {
-                        toast("محرك FluidSynth غير متاح داخل نسخة التطبيق الحالية.");
+                        toast("تعذر تحميل محرك FluidSynth: " + FluidSynthEngine.getLibraryDiagnostic());
                         return;
                     }
                     if (SoundFontBank.getActivePath(this) == null) {
@@ -1083,6 +1084,9 @@ public final class MainActivity extends Activity {
             loadSoundFontDemo();
         }), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
+        soundFontBox.addView(actionButton("اختبار فعلي لمحرك FluidSynth وملف SF2", PURPLE,
+            v -> testSoundFontEngine()), new LinearLayout.LayoutParams(-1, dp(48)));
+        soundFontBox.addView(space(7));
         soundFontBox.addView(actionButton("تعليمات الذكاء الاصطناعي لإنشاء مقطوعة", PANEL_2,
             v -> showAiMusicGuide()), new LinearLayout.LayoutParams(-1, dp(44)));
         soundFontBox.addView(space(7));
@@ -1095,6 +1099,64 @@ public final class MainActivity extends Activity {
         about.addView(text("حول سكون", 15, GOLD, true));
         about.addView(text("محرك Java داخلي مع FluidSynth اختياري لمكتبات SoundFont · يعمل التشغيل دون اتصال بعد استيراد المكتبة.", 12, MUTED, false));
         add(about, 0, 10);
+    }
+
+    private void testSoundFontEngine() {
+        final String soundFontPath = SoundFontBank.getActivePath(this);
+        if (soundFontPath == null) {
+            toast("استورد مكتبة SF2 واجعلها المكتبة النشطة أولًا.");
+            return;
+        }
+        if (!FluidSynthEngine.isLibraryAvailable()) {
+            String message = "تعذر تحميل المكتبات الأصلية: " +
+                FluidSynthEngine.getLibraryDiagnostic();
+            prefs.edit().putString("last_engine_status", message).apply();
+            toast(message);
+            showTab(3);
+            return;
+        }
+
+        toast("جارٍ اختبار FluidSynth وتحميل بنك الأصوات...");
+        exportExecutor.execute(() -> {
+            String result;
+            try (FluidSynthEngine test = new FluidSynthEngine(
+                    soundFontPath, AudioEngine.SAMPLE_RATE)) {
+                // General MIDI program 0 (Acoustic Grand Piano), middle A.
+                boolean started = test.noteOn(0, 0, 0, 69, 100,
+                    0.75f, 0.0f, 0.08f, 0.08f);
+                if (!started) {
+                    throw new IllegalStateException(
+                        "تم تحميل SF2، لكن البنك 0 والبرنامج 0 غير متاحين فيه. جرّب بنكًا عامًا متوافقًا مع GM.");
+                }
+
+                float[] samples = new float[8192];
+                test.render(samples, 4096);
+                test.noteOff(0, 69);
+                float peak = 0f;
+                for (float sample : samples)
+                    peak = Math.max(peak, Math.abs(sample));
+
+                if (peak < 0.00005f) {
+                    throw new IllegalStateException(
+                        "تم تحميل الملف، لكن لم تخرج عينات صوتية من الاختبار. افحص سلامة بنك SF2 وتوافقه.");
+                }
+                result = "نجح الاختبار: تم تحميل " +
+                    new File(soundFontPath).getName() +
+                    " وتشغيل نغمة فعلية عبر FluidSynth. مستوى الإشارة: " +
+                    String.format(java.util.Locale.ROOT, "%.4f", peak);
+            } catch (Exception | LinkageError error) {
+                String detail = error.getMessage() == null
+                    ? error.toString() : error.getMessage();
+                result = "فشل اختبار FluidSynth: " + detail;
+            }
+
+            final String finalResult = result;
+            runOnUiThread(() -> {
+                prefs.edit().putString("last_engine_status", finalResult).apply();
+                toast(finalResult);
+                if (selectedTab == 3) showTab(3);
+            });
+        });
     }
 
     private void validateEditor() {

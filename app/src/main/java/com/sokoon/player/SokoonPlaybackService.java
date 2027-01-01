@@ -64,7 +64,7 @@ public final class SokoonPlaybackService extends Service {
             }
             @Override public void onEngineReady(String engineStatus) {
                 getSharedPreferences("sokoon_settings", MODE_PRIVATE).edit()
-                    .putString("last_engine_status", "نشط فعليًا: " + engineStatus).apply();
+                    .putString("last_engine_status", "تم تحميله وتجهيزه: " + engineStatus).apply();
                 mainHandler.post(() -> updateNotification("يعزف الآن · " + engineStatus));
             }
         });

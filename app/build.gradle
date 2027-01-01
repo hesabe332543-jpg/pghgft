@@ -2,6 +2,17 @@ plugins {
     id 'com.android.application'
 }
 
+configurations {
+    // The FluidSynth AAR publishes its shared binary under Prefab metadata.
+    // CMake can link it, but we also extract it into jniLibs so Android's
+    // dynamic loader can find libfluidsynth.so at runtime.
+    fluidsynthRuntimeAar {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
 android {
     namespace 'com.sokoon.player'
     compileSdk 35
@@ -11,8 +22,8 @@ android {
         applicationId 'com.sokoon.player'
         minSdk 23
         targetSdk 35
-        versionCode 4
-        versionName '1.3.0'
+        versionCode 5
+        versionName '1.3.1'
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -28,6 +39,13 @@ android {
 
     buildFeatures {
         prefab true
+    }
+
+    sourceSets {
+        main {
+            // Populated by extractFluidSynthRuntime before every build.
+            jniLibs.srcDir("$buildDir/generated/fluidsynthJniLibs")
+        }
     }
 
     externalNativeBuild {
@@ -55,4 +73,45 @@ android {
 
 dependencies {
     implementation 'net.volcanomobile.fluidsynth-android:fluidsynth-android:2.4.6'
+    fluidsynthRuntimeAar 'net.volcanomobile.fluidsynth-android:fluidsynth-android:2.4.6@aar'
+}
+
+// Prefab is used for native linking, but the AAR's Prefab .so is not ending
+// up in the final APK's /lib/<abi>/ directory on the user's device.
+// Copy the exact AAR binaries into the app's jniLibs source set as well.
+def extractFluidSynthRuntime = tasks.register('extractFluidSynthRuntime') {
+    def outputDir = layout.buildDirectory.dir('generated/fluidsynthJniLibs')
+    inputs.files(configurations.fluidsynthRuntimeAar)
+    outputs.dir(outputDir)
+
+    doLast {
+        delete(outputDir.get().asFile)
+
+        copy {
+            from(configurations.fluidsynthRuntimeAar.collect { aarFile -> zipTree(aarFile) })
+            include 'prefab/modules/fluidsynth/libs/android.arm64-v8a/libfluidsynth.so'
+            include 'prefab/modules/fluidsynth/libs/android.armeabi-v7a/libfluidsynth.so'
+            eachFile { details ->
+                details.path = details.path.replace(
+                    'prefab/modules/fluidsynth/libs/android.', '')
+            }
+            includeEmptyDirs = false
+            into outputDir.get().asFile
+        }
+
+        ['arm64-v8a', 'armeabi-v7a'].each { abi ->
+            File library = new File(outputDir.get().asFile, "${abi}/libfluidsynth.so")
+            if (!library.isFile() || library.length() == 0L) {
+                throw new GradleException(
+                    "FluidSynth AAR did not provide a runtime library for ${abi}. " +
+                    "Expected prefab/modules/fluidsynth/libs/android.${abi}/libfluidsynth.so"
+                )
+            }
+            logger.lifecycle("Prepared FluidSynth runtime: ${library} (${library.length()} bytes)")
+        }
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn(extractFluidSynthRuntime)
 }

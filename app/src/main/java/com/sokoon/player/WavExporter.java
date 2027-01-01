@@ -37,7 +37,9 @@ public final class WavExporter {
                                        ProgressListener progress) throws Exception {
         float transposeRatio = (float)Math.pow(2.0, Math.max(-24f, Math.min(24f, transposeSemitones)) / 12.0);
         SampleWavBank.initialize(context);
-        String soundFontPath = SoundFontBank.getActivePath(context);
+        boolean soundFontOnlyMode = context.getSharedPreferences("sokoon_settings", Context.MODE_PRIVATE)
+            .getBoolean("soundfont_only_mode", false);
+        String soundFontPath = soundFontOnlyMode ? SoundFontBank.getActivePath(context) : null;
         String name = safeName(requestedName);
         int sampleRate = EXPORT_SAMPLE_RATE;
         boolean hasEffects = false;
@@ -59,7 +61,7 @@ public final class WavExporter {
         if (Build.VERSION.SDK_INT >= 29)
             return saveWithMediaStore(context, score, name, masterVolume, masterEnergy,
                 transposeRatio, progress, dataBytes, sampleRate, frames, exportDurationSeconds,
-                soundFontPath);
+                soundFontPath, soundFontOnlyMode);
 
         if (Build.VERSION.SDK_INT >= 23 &&
             context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
@@ -72,7 +74,7 @@ public final class WavExporter {
         File file = uniqueFile(folder, name);
         try (OutputStream output = new BufferedOutputStream(new FileOutputStream(file), 65536)) {
             renderWav(output, score, masterVolume, masterEnergy, transposeRatio,
-                progress, frames, dataBytes, sampleRate, soundFontPath);
+                progress, frames, dataBytes, sampleRate, soundFontPath, soundFontOnlyMode);
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
@@ -88,7 +90,7 @@ public final class WavExporter {
                                              float transposeRatio, ProgressListener progress,
                                              long dataBytes, int sampleRate, long totalFrames,
                                              double exportDurationSeconds,
-                                             String soundFontPath) throws Exception {
+                                             String soundFontPath, boolean soundFontOnlyMode) throws Exception {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".wav");
         values.put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav");
@@ -107,7 +109,7 @@ public final class WavExporter {
             if (raw == null) throw new IllegalStateException("تعذر فتح ملف الصوت للكتابة.");
             try (OutputStream output = new BufferedOutputStream(raw, 65536)) {
                 renderWav(output, score, volume, energy, transposeRatio, progress,
-                    totalFrames, dataBytes, sampleRate, soundFontPath);
+                    totalFrames, dataBytes, sampleRate, soundFontPath, soundFontOnlyMode);
             }
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
@@ -123,9 +125,9 @@ public final class WavExporter {
                                   float volume, float energy, float transposeRatio,
                                   ProgressListener progress, long totalFrames,
                                   long dataBytes, int sampleRate,
-                                  String soundFontPath) throws Exception {
+                                  String soundFontPath, boolean soundFontOnlyMode) throws Exception {
         writeHeader(output, dataBytes, sampleRate);
-        AudioEngine.Mixer mixer = new AudioEngine.Mixer(score, sampleRate, soundFontPath);
+        AudioEngine.Mixer mixer = new AudioEngine.Mixer(score, sampleRate, soundFontPath, soundFontOnlyMode);
         short[] pcm = new short[BLOCK_FRAMES * CHANNELS];
         ByteBuffer bytes = ByteBuffer.allocate(BLOCK_FRAMES * CHANNELS * 2)
             .order(ByteOrder.LITTLE_ENDIAN);

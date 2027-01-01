@@ -85,7 +85,7 @@ def extractFluidSynthRuntime = tasks.register('extractFluidSynthRuntime') {
     outputs.dir(outputDir)
 
     doLast {
-        delete(outputDir.get().asFile)
+        project.delete(outputDir.get().asFile)
 
         project.copy {
             from(configurations.fluidsynthRuntimeAar.collect { aarFile -> zipTree(aarFile) })

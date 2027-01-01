@@ -1,40 +1,79 @@
 package com.sokoon.player;
 
 /**
- * Small JNI bridge to the FluidSynth SoundFont renderer.
+ * JNI bridge to the FluidSynth SoundFont renderer.
+ * Load the shared FluidSynth dependency before loading the app's JNI bridge.
  * All note and render calls are made from the mixer thread.
  */
 public final class FluidSynthEngine implements AutoCloseable {
     private static final boolean LIBRARY_AVAILABLE;
+    private static final String LIBRARY_DIAGNOSTIC;
+
     static {
-        boolean loaded;
+        boolean loaded = false;
+        String stage = "libfluidsynth.so";
+        String diagnostic;
         try {
+            // The JNI bridge has a DT_NEEDED dependency on libfluidsynth.so.
+            // Loading it explicitly first gives Android's linker a clear,
+            // deterministic load order and exposes missing ABI/dependency errors.
+            System.loadLibrary("fluidsynth");
+
+            stage = "libsokoon_fluidsynth.so";
             System.loadLibrary("sokoon_fluidsynth");
+
             loaded = true;
-        } catch (LinkageError error) {
-            loaded = false;
+            diagnostic = "تم تحميل libfluidsynth.so وجسر سكون الأصلي بنجاح.";
+        } catch (LinkageError | SecurityException error) {
+            String detail = error.getMessage();
+            if (detail == null || detail.trim().isEmpty())
+                detail = error.toString();
+            diagnostic = "فشل تحميل " + stage + ": " + detail;
         }
         LIBRARY_AVAILABLE = loaded;
+        LIBRARY_DIAGNOSTIC = diagnostic;
     }
 
     private long handle;
     private final int soundFontId;
 
-    public static boolean isLibraryAvailable() { return LIBRARY_AVAILABLE; }
+    public static boolean isLibraryAvailable() {
+        return LIBRARY_AVAILABLE;
+    }
+
+    /** Exact native-loader result for the Settings diagnostics screen. */
+    public static String getLibraryDiagnostic() {
+        return LIBRARY_DIAGNOSTIC;
+    }
 
     public FluidSynthEngine(String path, int sampleRate) {
         if (!LIBRARY_AVAILABLE)
-            throw new IllegalStateException("مكتبة FluidSynth الأصلية غير مهيأة في هذا البناء.");
+            throw new IllegalStateException(LIBRARY_DIAGNOSTIC);
         if (path == null || path.trim().isEmpty())
             throw new IllegalArgumentException("اختر ملف SoundFont أولًا.");
-        handle = nativeCreate(Math.max(22050, Math.min(48000, sampleRate)));
+
+        try {
+            handle = nativeCreate(Math.max(22050, Math.min(48000, sampleRate)));
+        } catch (LinkageError error) {
+            throw new IllegalStateException(
+                "تم تحميل المكتبات، لكن تعذر استدعاء واجهة JNI الخاصة بإنشاء المحرك: " +
+                error.getMessage(), error);
+        }
         if (handle == 0L)
-            throw new IllegalStateException("تعذر إنشاء محرك FluidSynth.");
-        int loadedId = nativeLoadSoundFont(handle, path);
+            throw new IllegalStateException("تعذر إنشاء محرك FluidSynth. تحقق من الذاكرة وتوافق المكتبات.");
+
+        int loadedId;
+        try {
+            loadedId = nativeLoadSoundFont(handle, path);
+        } catch (LinkageError error) {
+            close();
+            throw new IllegalStateException(
+                "تعذر استدعاء واجهة JNI لتحميل ملف SF2: " + error.getMessage(), error);
+        }
         if (loadedId < 0) {
             close();
             throw new IllegalArgumentException(
-                "تعذر تحميل SoundFont. تأكد أن ملف SF2 سليم وغير تالف.");
+                "رفض FluidSynth ملف SoundFont. تأكد أن ملف SF2 سليم وغير تالف.");
         }
         soundFontId = loadedId;
     }

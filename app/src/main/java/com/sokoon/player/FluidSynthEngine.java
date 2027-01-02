@@ -99,6 +99,16 @@ public final class FluidSynthEngine implements AutoCloseable {
         if (handle != 0L) nativeAllSoundsOff(handle);
     }
 
+    /**
+     * Returns every preset exposed by the active SF2 as rows:
+     * bank<TAB>program<TAB>preset name.
+     */
+    public String[] getPresetCatalog() {
+        if (handle == 0L) return new String[0];
+        String[] presets = nativeGetPresetCatalog(handle, soundFontId);
+        return presets == null ? new String[0] : presets;
+    }
+
     @Override public void close() {
         long current = handle;
         handle = 0L;
@@ -113,5 +123,6 @@ public final class FluidSynthEngine implements AutoCloseable {
     private static native void nativeNoteOff(long handle, int channel, int key);
     private static native void nativeRender(long handle, float[] output, int frames);
     private static native void nativeAllSoundsOff(long handle);
+    private static native String[] nativeGetPresetCatalog(long handle, int soundFontId);
     private static native void nativeDestroy(long handle);
 }

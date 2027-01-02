@@ -290,7 +290,8 @@ public final class InstrumentCatalog {
         if (program <= 23) return 12;
         if (program <= 31) return 8;
         if (program <= 39) return 6;
-        if (program <= 46) return 2;
+        if (program <= 45) return 2;
+        if (program == 46) return 8;
         if (program == 47) return 4;
         if (program <= 51) return 2;
         if (program <= 54) return 15;
@@ -302,7 +303,9 @@ public final class InstrumentCatalog {
         if (program <= 87) return 10;
         if (program <= 95) return 7;
         if (program <= 103) return 10;
-        if (program <= 109) return 8;
+        if (program <= 107) return 8;
+        if (program == 108) return 4;
+        if (program == 109) return 5;
         if (program == 110) return 2;
         if (program == 111) return 5;
         if (program == 112) return 4;

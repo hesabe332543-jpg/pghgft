@@ -85,8 +85,15 @@ public final class SokoonPlaybackService extends Service {
             scoreExecutor.execute(() -> {
                 try {
                     ScoreParser.Score score = ScoreParser.parse(json);
-                    boolean soundFontOnly = getSharedPreferences("sokoon_settings", MODE_PRIVATE)
-                        .getBoolean("soundfont_only_mode", false);
+                    android.content.SharedPreferences enginePrefs =
+                        getSharedPreferences("sokoon_settings", MODE_PRIVATE);
+                    boolean soundFontOnly = enginePrefs.getBoolean("soundfont_only_mode", false);
+                    // Older builds used soundfont_only_mode as both "enabled"
+                    // and "strict". Treat true as enabled for backward compatibility.
+                    boolean soundFontEnabled =
+                        enginePrefs.getBoolean("soundfont_enabled", soundFontOnly);
+                    String activeSoundFont = soundFontEnabled
+                        ? SoundFontBank.getActivePath(this) : null;
                     if (!soundFontOnly)
                         SampleWavBank.preload(score.events, AudioEngine.SAMPLE_RATE);
                     synchronized (playbackLock) {
@@ -96,7 +103,10 @@ public final class SokoonPlaybackService extends Service {
                         engine.setEnergy(energy);
                         engine.setLiveTranspose(transpose);
                         engine.setSoundFontOnlyMode(soundFontOnly);
-                        engine.setSoundFontPath(soundFontOnly ? SoundFontBank.getActivePath(this) : null);
+                        // Pass the imported bank in hybrid mode too. The mixer
+                        // routes compatible events to FluidSynth and keeps
+                        // unsupported events on the internal synth.
+                        engine.setSoundFontPath(activeSoundFont);
                         engine.play(score);
                     }
                     mainHandler.post(() -> {

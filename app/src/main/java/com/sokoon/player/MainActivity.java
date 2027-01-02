@@ -1057,10 +1057,18 @@ public final class MainActivity extends Activity {
 
     private void showInstrumentCatalog() {
         StringBuilder rows = new StringBuilder();
+        rows.append("برامج General MIDI · بنك 0\\n");
+        String[] gmNames = InstrumentCatalog.gmProgramNames();
+        for (int i = 0; i < gmNames.length; i++) {
+            rows.append(String.format(java.util.Locale.ROOT, "%03d", i))
+                .append("  ·  ").append(gmNames[i]).append("\\n");
+        }
+        rows.append("\\nأسماء الآلات المقبولة في كود سكون\\n");
         for (String name : InstrumentCatalog.names()) {
             rows.append(name).append("   ·   ")
-                .append(instrumentFamilyLabel(InstrumentCatalog.family(name))).append("\n");
+                .append(instrumentFamilyLabel(InstrumentCatalog.family(name))).append("\\n");
         }
+        rows.append("\\nلتحديد أي صوت من بنك SF2 النشط، استخدم soundFont.bank وsoundFont.program داخل المسار. افتح كتالوج SoundFont من الإعدادات لمعرفة أرقام البنوك والبرامج الموجودة فعلًا.");
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(PANEL);
@@ -1072,11 +1080,226 @@ public final class MainActivity extends Activity {
         list.setBackgroundColor(PANEL);
         scroll.addView(list);
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("قاموس الآلات · " + InstrumentCatalog.size())
+            .setTitle("كتالوج الآلات · 128 برنامج GM")
             .setView(scroll)
             .setPositiveButton("إغلاق", null)
             .create();
         showReadableDialog(dialog);
+    }
+
+    private void showSoundFontPresetCatalog() {
+        final String soundFontPath = SoundFontBank.getActivePath(this);
+        if (soundFontPath == null) {
+            toast("اختر مكتبة SF2 نشطة أولًا.");
+            return;
+        }
+        if (!FluidSynthEngine.isLibraryAvailable()) {
+            toast("FluidSynth غير جاهز: " + FluidSynthEngine.getLibraryDiagnostic());
+            return;
+        }
+        toast("جارٍ قراءة جميع الأصوات الموجودة داخل مكتبتك...");
+        exportExecutor.execute(() -> {
+            try (FluidSynthEngine engine = new FluidSynthEngine(soundFontPath, AudioEngine.SAMPLE_RATE)) {
+                String[] presets = engine.getPresetCatalog();
+                StringBuilder body = new StringBuilder();
+                body.append("المكتبة: ").append(new File(soundFontPath).getName()).append("\\n");
+                body.append("عدد البرامج التي عثر عليها: ").append(presets.length).append("\\n\\n");
+                body.append("BANK   PROGRAM   PRESET NAME\\n");
+                for (String row : presets) {
+                    String[] fields = row.split("\\t", 3);
+                    if (fields.length != 3) continue;
+                    body.append(String.format(java.util.Locale.ROOT, "%-6s %-9s %s\\n",
+                        fields[0], fields[1], fields[2]));
+                }
+                if (presets.length == 0)
+                    body.append("لم يعثر FluidSynth على برامج قابلة للعرض في هذا الملف.");
+                body.append("\\nاستخدم رقم BANK ورقم PROGRAM في كود المقطوعة لتشغيل صوت محدد من المكتبة.");
+                final String report = body.toString();
+                runOnUiThread(() -> {
+                    ScrollView scroll = new ScrollView(this);
+                    scroll.setFillViewport(true);
+                    scroll.setBackgroundColor(PANEL);
+                    TextView contents = text(report, 11, Color.WHITE, false);
+                    contents.setTypeface(Typeface.MONOSPACE);
+                    contents.setTextIsSelectable(true);
+                    contents.setPadding(dp(14), dp(12), dp(14), dp(12));
+                    scroll.addView(contents);
+                    AlertDialog dialog = new AlertDialog.Builder(this)
+                        .setTitle("أصوات مكتبة SoundFont · " + presets.length)
+                        .setView(scroll)
+                        .setPositiveButton("إغلاق", null)
+                        .setNeutralButton("نسخ القائمة", null)
+                        .create();
+                    showReadableDialog(dialog);
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                        ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (clipboard != null) {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("SoundFont presets", report));
+                            toast("تم نسخ قائمة أصوات SoundFont.");
+                        }
+                    });
+                });
+            } catch (Exception | LinkageError error) {
+                String message = error.getMessage() == null ? error.toString() : error.getMessage();
+                runOnUiThread(() -> toast("تعذر قراءة أصوات SF2: " + message));
+            }
+        });
+    }
+
+    private void testAllSoundFontPresets() {
+        final String soundFontPath = SoundFontBank.getActivePath(this);
+        if (soundFontPath == null) {
+            toast("اختر مكتبة SF2 نشطة قبل فحص جميع الأصوات.");
+            return;
+        }
+        if (!FluidSynthEngine.isLibraryAvailable()) {
+            toast("FluidSynth غير جاهز: " + FluidSynthEngine.getLibraryDiagnostic());
+            return;
+        }
+
+        LinearLayout progressBox = new LinearLayout(this);
+        progressBox.setOrientation(LinearLayout.VERTICAL);
+        progressBox.setPadding(dp(18), dp(12), dp(18), dp(8));
+        TextView progressLabel = text("جارٍ تحميل مكتبة الأصوات...", 12, TEXT, false);
+        progressBox.addView(progressLabel);
+        ProgressBar progress = new ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progressBox.addView(progress, new LinearLayout.LayoutParams(-1, dp(34)));
+        AlertDialog progressDialog = new AlertDialog.Builder(this)
+            .setTitle("فحص أصوات SoundFont")
+            .setView(progressBox)
+            .setPositiveButton("إغلاق", null)
+            .create();
+        showReadableDialog(progressDialog);
+        progressDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+
+        exportExecutor.execute(() -> {
+            try (FluidSynthEngine engine = new FluidSynthEngine(soundFontPath, AudioEngine.SAMPLE_RATE)) {
+                String[] presets = engine.getPresetCatalog();
+                int audibleCount = 0;
+                int selectedCount = 0;
+                int unavailableCount = 0;
+                StringBuilder details = new StringBuilder();
+                float[] settle = new float[1024];
+                float[] rendered = new float[8192];
+                int reportLines = 0;
+
+                for (int index = 0; index < presets.length; index++) {
+                    String[] fields = presets[index].split("\\t", 3);
+                    if (fields.length != 3) continue;
+                    int bank;
+                    int program;
+                    try {
+                        bank = Integer.parseInt(fields[0]);
+                        program = Integer.parseInt(fields[1]);
+                    } catch (NumberFormatException malformed) {
+                        continue;
+                    }
+
+                    int channel = bank == 128 ? 9 : 0;
+                    int[] keys = bank == 128
+                        ? new int[]{36, 38, 42, 46, 49, 51, 54, 56, 60, 62, 64, 67}
+                        : new int[]{48, 60, 72, 84};
+                    boolean selectedPreset = false;
+                    boolean producedSignal = false;
+
+                    for (int key : keys) {
+                        engine.allSoundsOff();
+                        engine.render(settle, settle.length / 2);
+                        boolean started = engine.noteOn(channel, bank, program, key,
+                            105, 0.9f, 0f, 0f, 0f);
+                        if (!started) continue;
+                        selectedPreset = true;
+                        engine.render(rendered, rendered.length / 2);
+                        float peak = 0f;
+                        for (float sample : rendered)
+                            peak = Math.max(peak, Math.abs(sample));
+                        engine.noteOff(channel, key);
+                        engine.allSoundsOff();
+                        if (peak > 0.00001f) {
+                            producedSignal = true;
+                            break;
+                        }
+                    }
+
+                    String line;
+                    if (producedSignal) {
+                        audibleCount++;
+                        line = "✓ يصدر صوتًا";
+                    } else if (selectedPreset) {
+                        selectedCount++;
+                        line = "⚠ البرنامج موجود لكن لم تظهر إشارة في نغمات الاختبار";
+                    } else {
+                        unavailableCount++;
+                        line = "✕ تعذر اختيار البرنامج";
+                    }
+                    if (reportLines < 160) {
+                        details.append(fields[0]).append("/").append(fields[1])
+                            .append(" · ").append(fields[2]).append(" · ")
+                            .append(line).append("\\n");
+                        reportLines++;
+                    }
+
+                    if ((index + 1) % 4 == 0 || index + 1 == presets.length) {
+                        final int done = index + 1;
+                        final int total = Math.max(1, presets.length);
+                        runOnUiThread(() -> {
+                            if (!progressDialog.isShowing()) return;
+                            progress.setProgress(Math.round(done * 100f / total));
+                            progressLabel.setText("تم فحص " + done + " من " + total + " برنامج صوتي...");
+                        });
+                    }
+                }
+
+                final int audible = audibleCount;
+                final int selected = selectedCount;
+                final int unavailable = unavailableCount;
+                final int total = presets.length;
+                final String result = "المكتبة: " + new File(soundFontPath).getName() +
+                    "\\nإجمالي البرامج المقروءة: " + total +
+                    "\\nبرامج أصدرت صوتًا فعليًا: " + audible +
+                    "\\nبرامج تم اختيارها دون إشارة واضحة: " + selected +
+                    "\\nبرامج تعذر اختيارها: " + unavailable +
+                    "\\n\\nتفاصيل أول 160 برنامجًا:\\n" + details +
+                    (total > 160 ? "\\nتم اختصار التفاصيل المعروضة لتناسب الهاتف؛ عدد البرامج الكلي أعلاه." : "");
+                runOnUiThread(() -> {
+                    if (progressDialog.isShowing()) progressDialog.dismiss();
+                    showPresetAuditReport(result, audible, total);
+                });
+            } catch (Exception | LinkageError error) {
+                String message = error.getMessage() == null ? error.toString() : error.getMessage();
+                runOnUiThread(() -> {
+                    if (progressDialog.isShowing()) progressDialog.dismiss();
+                    toast("تعذر فحص المكتبة: " + message);
+                });
+            }
+        });
+    }
+
+    private void showPresetAuditReport(String report, int audible, int total) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(PANEL);
+        TextView contents = text(report, 11, Color.WHITE, false);
+        contents.setTypeface(Typeface.MONOSPACE);
+        contents.setTextIsSelectable(true);
+        contents.setPadding(dp(14), dp(12), dp(14), dp(12));
+        scroll.addView(contents);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("نتيجة فحص الأصوات · " + audible + "/" + total)
+            .setView(scroll)
+            .setPositiveButton("إغلاق", null)
+            .setNeutralButton("نسخ التقرير", null)
+            .create();
+        showReadableDialog(dialog);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("SoundFont audit", report));
+                toast("تم نسخ تقرير فحص مكتبة الأصوات.");
+            }
+        });
     }
 
     private String instrumentFamilyLabel(int family) {
@@ -1182,33 +1405,58 @@ public final class MainActivity extends Activity {
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
             String guide = output.toString("UTF-8");
 
-            TextView guideText = text(guide, 12, Color.WHITE, false);
-            guideText.setTextColor(Color.WHITE);
-            guideText.setTextIsSelectable(true);
-            guideText.setPadding(dp(14), dp(12), dp(14), dp(12));
-            guideText.setBackgroundColor(PANEL);
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setPadding(dp(14), dp(8), dp(14), dp(4));
+            panel.addView(text("اكتب فكرتك بحرية: النوع الموسيقي، الشعور، القصة، الآلات، المدة أو أي تفاصيل أخرى. لا توجد قوالب مفروضة.",
+                12, MUTED, false));
+            EditText request = new EditText(this);
+            request.setTextColor(TEXT);
+            request.setHintTextColor(MUTED);
+            request.setHint("مثال: أريد راب حزين يتدرج إلى ذروة قوية، مع عود وبيانو وطبول...");
+            request.setTextSize(13);
+            request.setGravity(Gravity.TOP | Gravity.RIGHT);
+            request.setTextDirection(View.TEXT_DIRECTION_RTL);
+            request.setSingleLine(false);
+            request.setMinLines(4);
+            request.setMaxLines(7);
+            request.setPadding(dp(12), dp(12), dp(12), dp(12));
+            request.setBackground(round(Color.rgb(10, 14, 25), 15));
+            request.setText(prefs.getString("last_ai_music_request", ""));
+            LinearLayout.LayoutParams requestParams = new LinearLayout.LayoutParams(-1, -2);
+            requestParams.topMargin = dp(9);
+            panel.addView(request, requestParams);
+            panel.addView(space(8));
+            panel.addView(text("سيتم نسخ الدليل المختصر مع طلبك في نص واحد جاهز للصقه في أي نموذج ذكاء اصطناعي.",
+                11, GREEN, false));
             ScrollView scroll = new ScrollView(this);
             scroll.setFillViewport(true);
-            scroll.setBackgroundColor(PANEL);
-            scroll.addView(guideText);
+            scroll.addView(panel);
 
             AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("دليل إنشاء مقطوعة بالذكاء الاصطناعي")
+                .setTitle("مساعد تأليف سكون")
                 .setView(scroll)
-                .setPositiveButton("نسخ التعليمات", (d, which) -> {
-                    ClipboardManager clipboard =
-                        (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText(
-                            "تعليمات محرك سكون", guide));
-                        toast("تم نسخ التعليمات. الصقها في نموذج الذكاء الاصطناعي.");
-                    } else {
-                        toast("تعذر فتح الحافظة على هذا الهاتف.");
-                    }
-                })
+                .setPositiveButton("نسخ الدليل + طلبي", null)
                 .setNegativeButton("إغلاق", null)
                 .create();
             showReadableDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String userRequest = request.getText().toString().trim();
+                prefs.edit().putString("last_ai_music_request", userRequest).apply();
+                String combined = guide;
+                if (!userRequest.isEmpty())
+                    combined += "\\n\\nطلب المستخدم للمقطوعة:\\n" + userRequest +
+                        "\\n\\nنفّذ هذا الطلب بحرية، مع الالتزام بصيغة JSON المدعومة في الدليل.";
+                ClipboardManager clipboard =
+                    (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(
+                        "دليل سكون وطلب المقطوعة", combined));
+                    toast("تم نسخ الدليل وطلبك. الصقهما في نموذج الذكاء الاصطناعي.");
+                } else {
+                    toast("تعذر فتح الحافظة على هذا الهاتف.");
+                }
+            });
         } catch (Exception error) {
             toast("تعذر فتح دليل الذكاء الاصطناعي المرفق بالتطبيق.");
         }
@@ -1402,9 +1650,19 @@ public final class MainActivity extends Activity {
         libraryBox.addView(space(7));
         libraryBox.addView(libraryRowTwo);
 
+        LinearLayout libraryRowThree = new LinearLayout(this);
+        libraryRowThree.setOrientation(LinearLayout.HORIZONTAL);
+        libraryRowThree.addView(actionButton("عرض كل أصوات المكتبة", PANEL_2,
+            v -> showSoundFontPresetCatalog()), new LinearLayout.LayoutParams(0, dp(48), 1));
+        libraryRowThree.addView(space(7));
+        libraryRowThree.addView(actionButton("فحص كل الأصوات", GOLD,
+            v -> testAllSoundFontPresets()), new LinearLayout.LayoutParams(0, dp(48), 1));
         libraryBox.addView(space(7));
-        libraryBox.addView(actionButton("اختبار فعلي لمحرك FluidSynth وملف SF2",
-            GOLD, v -> testSoundFontEngine()), new LinearLayout.LayoutParams(-1, dp(48)));
+        libraryBox.addView(libraryRowThree);
+
+        libraryBox.addView(space(7));
+        libraryBox.addView(actionButton("اختبار بيانو FluidSynth الأساسي",
+            PANEL_2, v -> testSoundFontEngine()), new LinearLayout.LayoutParams(-1, dp(46)));
         libraryBox.addView(space(7));
         libraryBox.addView(actionButton("فتح مقطوعة اختبار الآلات والإيقاع",
             PANEL_2, v -> {
@@ -1424,7 +1682,7 @@ public final class MainActivity extends Activity {
         moreBox.addView(space(8));
         moreBox.addView(text("سكون · استوديو المقطوعات الصوتية",
             12, TEXT, true));
-        moreBox.addView(text("يعمل المحرك الداخلي دون إنترنت، ويمكن استخدام مكتبة SoundFont بعد استيرادها مرة واحدة.",
+        moreBox.addView(text("كتالوج GM يتيح 128 برنامجًا قياسيًا، وكتالوج SoundFont يقرأ أسماء البنوك والبرامج الموجودة داخل ملفك الفعلي. قد تختلف الأصوات بحسب محتوى كل مكتبة.",
             11, MUTED, false));
         add(moreBox, 0, 12);
     }

@@ -19,7 +19,6 @@ int fluid_settings_setint(fluid_settings_t *settings, const char *name, int valu
 fluid_synth_t *new_fluid_synth(fluid_settings_t *settings);
 void delete_fluid_synth(fluid_synth_t *synth);
 int fluid_synth_sfload(fluid_synth_t *synth, const char *filename, int reset_presets);
-fluid_synth_sfload(fluid_synth_t *synth, const char *filename, int reset_presets);
 fluid_sfont_t *fluid_synth_get_sfont_by_id(fluid_synth_t *synth, int id);
 void fluid_sfont_iteration_start(fluid_sfont_t *sfont);
 fluid_preset_t *fluid_sfont_iteration_next(fluid_sfont_t *sfont);
@@ -135,11 +134,11 @@ Java_com_sokoon_player_FluidSynthEngine_nativeGetPresetCatalog(
         std::string name = rawName ? rawName : "Unnamed preset";
         // Tab/newline delimiters are reserved for the Java-side row parser.
         for (char &character : name) {
-            if (character == '\\t' || character == '\\r' || character == '\\n')
+            if (character == '\t' || character == '\r' || character == '\n')
                 character = ' ';
         }
-        entries.push_back(std::to_string(bank) + "\\t" +
-            std::to_string(program) + "\\t" + name);
+        entries.push_back(std::to_string(bank) + "\t" +
+            std::to_string(program) + "\t" + name);
         if (entries.size() >= 2048) break; // Protect low-memory Android devices.
     }
 

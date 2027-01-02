@@ -1057,18 +1057,18 @@ public final class MainActivity extends Activity {
 
     private void showInstrumentCatalog() {
         StringBuilder rows = new StringBuilder();
-        rows.append("برامج General MIDI · بنك 0\\n");
+        rows.append("برامج General MIDI · بنك 0\n");
         String[] gmNames = InstrumentCatalog.gmProgramNames();
         for (int i = 0; i < gmNames.length; i++) {
             rows.append(String.format(java.util.Locale.ROOT, "%03d", i))
-                .append("  ·  ").append(gmNames[i]).append("\\n");
+                .append("  ·  ").append(gmNames[i]).append("\n");
         }
-        rows.append("\\nأسماء الآلات المقبولة في كود سكون\\n");
+        rows.append("\nأسماء الآلات المقبولة في كود سكون\n");
         for (String name : InstrumentCatalog.names()) {
             rows.append(name).append("   ·   ")
-                .append(instrumentFamilyLabel(InstrumentCatalog.family(name))).append("\\n");
+                .append(instrumentFamilyLabel(InstrumentCatalog.family(name))).append("\n");
         }
-        rows.append("\\nلتحديد أي صوت من بنك SF2 النشط، استخدم soundFont.bank وsoundFont.program داخل المسار. افتح كتالوج SoundFont من الإعدادات لمعرفة أرقام البنوك والبرامج الموجودة فعلًا.");
+        rows.append("\nلتحديد أي صوت من بنك SF2 النشط، استخدم soundFont.bank وsoundFont.program داخل المسار. افتح كتالوج SoundFont من الإعدادات لمعرفة أرقام البنوك والبرامج الموجودة فعلًا.");
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(PANEL);
@@ -1102,18 +1102,18 @@ public final class MainActivity extends Activity {
             try (FluidSynthEngine engine = new FluidSynthEngine(soundFontPath, AudioEngine.SAMPLE_RATE)) {
                 String[] presets = engine.getPresetCatalog();
                 StringBuilder body = new StringBuilder();
-                body.append("المكتبة: ").append(new File(soundFontPath).getName()).append("\\n");
-                body.append("عدد البرامج التي عثر عليها: ").append(presets.length).append("\\n\\n");
-                body.append("BANK   PROGRAM   PRESET NAME\\n");
+                body.append("المكتبة: ").append(new File(soundFontPath).getName()).append("\n");
+                body.append("عدد البرامج التي عثر عليها: ").append(presets.length).append("\n\n");
+                body.append("BANK   PROGRAM   PRESET NAME\n");
                 for (String row : presets) {
-                    String[] fields = row.split("\\t", 3);
+                    String[] fields = row.split("\t", 3);
                     if (fields.length != 3) continue;
-                    body.append(String.format(java.util.Locale.ROOT, "%-6s %-9s %s\\n",
+                    body.append(String.format(java.util.Locale.ROOT, "%-6s %-9s %s\n",
                         fields[0], fields[1], fields[2]));
                 }
                 if (presets.length == 0)
                     body.append("لم يعثر FluidSynth على برامج قابلة للعرض في هذا الملف.");
-                body.append("\\nاستخدم رقم BANK ورقم PROGRAM في كود المقطوعة لتشغيل صوت محدد من المكتبة.");
+                body.append("\nاستخدم رقم BANK ورقم PROGRAM في كود المقطوعة لتشغيل صوت محدد من المكتبة.");
                 final String report = body.toString();
                 runOnUiThread(() -> {
                     ScrollView scroll = new ScrollView(this);
@@ -1186,7 +1186,7 @@ public final class MainActivity extends Activity {
                 int reportLines = 0;
 
                 for (int index = 0; index < presets.length; index++) {
-                    String[] fields = presets[index].split("\\t", 3);
+                    String[] fields = presets[index].split("\t", 3);
                     if (fields.length != 3) continue;
                     int bank;
                     int program;
@@ -1237,7 +1237,7 @@ public final class MainActivity extends Activity {
                     if (reportLines < 160) {
                         details.append(fields[0]).append("/").append(fields[1])
                             .append(" · ").append(fields[2]).append(" · ")
-                            .append(line).append("\\n");
+                            .append(line).append("\n");
                         reportLines++;
                     }
 
@@ -1257,12 +1257,12 @@ public final class MainActivity extends Activity {
                 final int unavailable = unavailableCount;
                 final int total = presets.length;
                 final String result = "المكتبة: " + new File(soundFontPath).getName() +
-                    "\\nإجمالي البرامج المقروءة: " + total +
-                    "\\nبرامج أصدرت صوتًا فعليًا: " + audible +
-                    "\\nبرامج تم اختيارها دون إشارة واضحة: " + selected +
-                    "\\nبرامج تعذر اختيارها: " + unavailable +
-                    "\\n\\nتفاصيل أول 160 برنامجًا:\\n" + details +
-                    (total > 160 ? "\\nتم اختصار التفاصيل المعروضة لتناسب الهاتف؛ عدد البرامج الكلي أعلاه." : "");
+                    "\nإجمالي البرامج المقروءة: " + total +
+                    "\nبرامج أصدرت صوتًا فعليًا: " + audible +
+                    "\nبرامج تم اختيارها دون إشارة واضحة: " + selected +
+                    "\nبرامج تعذر اختيارها: " + unavailable +
+                    "\n\nتفاصيل أول 160 برنامجًا:\n" + details +
+                    (total > 160 ? "\nتم اختصار التفاصيل المعروضة لتناسب الهاتف؛ عدد البرامج الكلي أعلاه." : "");
                 runOnUiThread(() -> {
                     if (progressDialog.isShowing()) progressDialog.dismiss();
                     showPresetAuditReport(result, audible, total);
@@ -1445,8 +1445,8 @@ public final class MainActivity extends Activity {
                 prefs.edit().putString("last_ai_music_request", userRequest).apply();
                 String combined = guide;
                 if (!userRequest.isEmpty())
-                    combined += "\\n\\nطلب المستخدم للمقطوعة:\\n" + userRequest +
-                        "\\n\\nنفّذ هذا الطلب بحرية، مع الالتزام بصيغة JSON المدعومة في الدليل.";
+                    combined += "\n\nطلب المستخدم للمقطوعة:\n" + userRequest +
+                        "\n\nنفّذ هذا الطلب بحرية، مع الالتزام بصيغة JSON المدعومة في الدليل.";
                 ClipboardManager clipboard =
                     (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                 if (clipboard != null) {

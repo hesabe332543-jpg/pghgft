@@ -15,6 +15,41 @@ import java.util.Map;
  * to reproduce every instrument with a sampled, concert-realistic recording.
  */
 public final class InstrumentCatalog {
+    private static final String[] GM_PROGRAM_NAMES = {
+        "acoustic_grand_piano", "bright_acoustic_piano", "electric_grand_piano", "honky_tonk_piano",
+        "electric_piano_1", "electric_piano_2", "harpsichord", "clavinet",
+        "celesta", "glockenspiel", "music_box", "vibraphone",
+        "marimba", "xylophone", "tubular_bells", "dulcimer",
+        "drawbar_organ", "percussive_organ", "rock_organ", "church_organ",
+        "reed_organ", "accordion", "harmonica", "tango_accordion",
+        "acoustic_guitar_nylon", "acoustic_guitar_steel", "electric_guitar_jazz", "electric_guitar_clean",
+        "electric_guitar_muted", "overdriven_guitar", "distortion_guitar", "guitar_harmonics",
+        "acoustic_bass", "electric_bass_finger", "electric_bass_pick", "fretless_bass",
+        "slap_bass_1", "slap_bass_2", "synth_bass_1", "synth_bass_2",
+        "violin", "viola", "cello", "contrabass",
+        "tremolo_strings", "pizzicato_strings", "orchestral_harp", "timpani",
+        "string_ensemble_1", "string_ensemble_2", "synth_strings_1", "synth_strings_2",
+        "choir_aahs", "voice_oohs", "synth_voice", "orchestra_hit",
+        "trumpet", "trombone", "tuba", "muted_trumpet",
+        "french_horn", "brass_section", "synth_brass_1", "synth_brass_2",
+        "soprano_sax", "alto_sax", "tenor_sax", "baritone_sax",
+        "oboe", "english_horn", "bassoon", "clarinet",
+        "piccolo", "flute", "recorder", "pan_flute",
+        "blown_bottle", "shakuhachi", "whistle", "ocarina",
+        "lead_square", "lead_sawtooth", "lead_calliope", "lead_chiff",
+        "lead_charang", "lead_voice", "lead_fifths", "lead_bass_lead",
+        "pad_new_age", "pad_warm", "pad_polysynth", "pad_choir",
+        "pad_bowed", "pad_metallic", "pad_halo", "pad_sweep",
+        "fx_rain", "fx_soundtrack", "fx_crystal", "fx_atmosphere",
+        "fx_brightness", "fx_goblins", "fx_echoes", "fx_scifi",
+        "sitar", "banjo", "shamisen", "koto",
+        "kalimba", "bag_pipe", "fiddle", "shanai",
+        "tinkle_bell", "agogo", "steel_drums", "woodblock",
+        "taiko_drum", "melodic_tom", "synth_drum", "reverse_cymbal",
+        "guitar_fret_noise", "breath_noise", "seashore", "bird_tweet",
+        "telephone_ring", "helicopter", "applause", "gunshot"
+    };
+
     private static final Map<String, String> CANONICAL = new HashMap<>();
     private static final Map<String, Integer> FAMILY = new HashMap<>();
 
@@ -203,6 +238,11 @@ public final class InstrumentCatalog {
         alias("باس", "bass");
         alias("كورس", "choir");
         alias("كورال", "choir");
+
+        // Expose every standard General MIDI melodic program as a selectable
+        // SoundFont preset name, even when it has no dedicated internal timbre.
+        for (int program = 0; program < GM_PROGRAM_NAMES.length; program++)
+            add(gmFamily(program), GM_PROGRAM_NAMES[program]);
     }
 
     private InstrumentCatalog() {}
@@ -242,10 +282,45 @@ public final class InstrumentCatalog {
         return value == null ? 10 : value;
     }
 
+    private static int gmFamily(int program) {
+        if (program <= 3) return 1;
+        if (program <= 7) return 11;
+        if (program <= 15) return 4;
+        if (program <= 20) return 7;
+        if (program <= 23) return 12;
+        if (program <= 31) return 8;
+        if (program <= 39) return 6;
+        if (program <= 46) return 2;
+        if (program == 47) return 4;
+        if (program <= 51) return 2;
+        if (program <= 54) return 15;
+        if (program == 55) return 10;
+        if (program <= 61) return 9;
+        if (program <= 63) return 10;
+        if (program <= 71) return 5;
+        if (program <= 79) return 3;
+        if (program <= 87) return 10;
+        if (program <= 95) return 7;
+        if (program <= 103) return 10;
+        if (program <= 109) return 8;
+        if (program == 110) return 2;
+        if (program == 111) return 5;
+        if (program == 112) return 4;
+        if (program <= 119) return 4;
+        return 10;
+    }
+
+    public static String[] gmProgramNames() {
+        return GM_PROGRAM_NAMES.clone();
+    }
+
     /** Zero-based General MIDI program used by the optional SoundFont renderer. */
     public static int gmProgram(String instrument) {
         String name = canonical(instrument);
         if (name == null) name = "synth";
+        for (int program = 0; program < GM_PROGRAM_NAMES.length; program++) {
+            if (GM_PROGRAM_NAMES[program].equals(name)) return program;
+        }
         switch (name) {
             case "electric_piano": case "rhodes": return 4;
             case "wurlitzer": case "wurli": return 5;

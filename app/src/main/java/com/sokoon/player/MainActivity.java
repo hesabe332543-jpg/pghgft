@@ -115,6 +115,7 @@ public final class MainActivity extends Activity {
         prefs = getSharedPreferences("sokoon_settings", MODE_PRIVATE);
         SampleWavBank.initialize(this);
         registerSoundFontDownloadReceiver();
+        restorePreviouslyInstalledSoundFont();
         buildShell();
         long pendingDownload = prefs.getLong(RECOMMENDED_SF2_DOWNLOAD_KEY, -1L);
         if (pendingDownload > 0L) processRecommendedSoundFontDownload(pendingDownload);
@@ -390,9 +391,95 @@ public final class MainActivity extends Activity {
             Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             picker.addCategory(Intent.CATEGORY_OPENABLE);
             picker.setType("*/*");
+            picker.putExtra(Intent.EXTRA_TITLE, "اختر ملف SoundFont بصيغة SF2");
             startActivityForResult(picker, REQUEST_IMPORT_SOUNDFONT);
         } catch (Exception e) {
-            toast("تعذر فتح منتقي ملفات مكتبات الصوت.");
+            toast("تعذر فتح ملفات الهاتف. جرّب تطبيق الملفات ثم مجلد Downloads.");
+        }
+    }
+
+    /**
+     * Reuse an SF2 bank installed by an earlier version of the app.
+     * Respect an explicit engine choice made by the user.
+     */
+    private void restorePreviouslyInstalledSoundFont() {
+        if (prefs.getBoolean("soundfont_choice_made", false)) return;
+        // Older versions persisted false only when the user explicitly chose
+        // the internal engine. Preserve that choice after upgrading.
+        if (prefs.contains("soundfont_only_mode") &&
+            !prefs.getBoolean("soundfont_only_mode", false)) {
+            prefs.edit().putBoolean("soundfont_choice_made", true).apply();
+            return;
+        }
+        try {
+            File selected = null;
+            String activePath = SoundFontBank.getActivePath(this);
+            if (activePath != null) selected = new File(activePath);
+            if (selected == null) {
+                ArrayList<File> installed = SoundFontBank.list(this);
+                for (File candidate : installed) {
+                    if (selected == null || candidate.lastModified() > selected.lastModified())
+                        selected = candidate;
+                }
+            }
+            if (selected == null || !selected.isFile()) return;
+            if (!FluidSynthEngine.isLibraryAvailable()) {
+                prefs.edit().putString("last_engine_status",
+                    "تم العثور على " + selected.getName() +
+                    " لكن مكتبات FluidSynth غير جاهزة: " +
+                    FluidSynthEngine.getLibraryDiagnostic()).apply();
+                return;
+            }
+            SoundFontBank.setActive(this, selected);
+            prefs.edit()
+                .putBoolean("soundfont_only_mode", true)
+                .putBoolean("soundfont_choice_made", true)
+                .putString("last_engine_status", "تم العثور على مكتبتك السابقة: " +
+                    selected.getName() + " وستُستخدم دون إعادة تنزيل.")
+                .apply();
+        } catch (Exception error) {
+            prefs.edit().putString("last_engine_status",
+                "تعذر استعادة مكتبة الصوت السابقة: " + error.getMessage()).apply();
+        }
+    }
+
+    /**
+     * Use a bank already copied into the app. If none exists, open Android
+     * Files so the user can pick an existing .sf2 from Downloads or any folder.
+     */
+    private void useExistingSoundFont() {
+        if (!FluidSynthEngine.isLibraryAvailable()) {
+            toast("محرك FluidSynth غير جاهز: " + FluidSynthEngine.getLibraryDiagnostic());
+            return;
+        }
+        try {
+            ArrayList<File> installed = SoundFontBank.list(this);
+            File selected = null;
+            String activePath = SoundFontBank.getActivePath(this);
+            if (activePath != null) selected = new File(activePath);
+            if (selected == null) {
+                for (File candidate : installed) {
+                    if (selected == null || candidate.lastModified() > selected.lastModified())
+                        selected = candidate;
+                }
+            }
+            if (selected != null && selected.isFile()) {
+                SoundFontBank.setActive(this, selected);
+                prefs.edit()
+                    .putBoolean("soundfont_only_mode", true)
+                    .putBoolean("soundfont_choice_made", true)
+                    .putString("last_engine_status", "تم استرجاع المكتبة الموجودة: " +
+                        selected.getName() + " دون تنزيل.")
+                    .apply();
+                toast("وجدت مكتبتك " + selected.getName() + " وفعّلتها دون تنزيل.");
+                if (selectedTab == 3) showTab(3);
+                return;
+            }
+            // Android's document picker lets the user choose an existing
+            // SF2 in Downloads, Files, external storage or an SD card.
+            importSoundFontFile();
+        } catch (Exception error) {
+            toast("تعذر البحث عن مكتبة موجودة: " + error.getMessage());
         }
     }
 
@@ -418,19 +505,23 @@ public final class MainActivity extends Activity {
                 if (downloadId > 0L) verifyRecommendedSoundFont(uri);
                 File file = SoundFontBank.importFrom(this, uri, chosenName);
                 SoundFontBank.setActive(this, file);
+                prefs.edit()
+                    .putBoolean("soundfont_only_mode", true)
+                    .putBoolean("soundfont_choice_made", true)
+                    .putString("last_engine_status", (downloadId > 0L ? "تم تنزيل وتثبيت " : "تم استيراد وتثبيت ") +
+                        file.getName() + " وتفعيلها مع FluidSynth.")
+                    .apply();
                 if (downloadId > 0L) {
-                    prefs.edit().putBoolean("soundfont_only_mode", true)
-                        .putString("last_engine_status", "تم تنزيل GeneralUser GS وتفعيلها. شغّل مقطوعة جديدة.")
-                        .remove(RECOMMENDED_SF2_DOWNLOAD_KEY).apply();
+                    prefs.edit().remove(RECOMMENDED_SF2_DOWNLOAD_KEY).apply();
                     DownloadManager dm = (DownloadManager)getSystemService(DOWNLOAD_SERVICE);
                     if (dm != null) dm.remove(downloadId);
                 }
                 runOnUiThread(() -> {
                     soundFontImportInProgress = false;
                     toast(downloadId > 0L
-                        ? "تم تثبيت مكتبة GeneralUser GS وتفعيل SoundFont فقط. شغّل مقطوعة جديدة."
-                        : "تم استيراد " + file.getName() + " وتعيينها كمكتبة نشطة.");
-                    if (downloadId > 0L && selectedTab == 3) showTab(3);
+                        ? "تم تنزيل بنك الأصوات وتثبيته وتفعيله. شغّل مقطوعة جديدة."
+                        : "تم استيراد ملفك الموجود وتفعيله. لم يتم تنزيل شيء.");
+                    if (selectedTab == 3) showTab(3);
                 });
             } catch (Exception error) {
                 String message = error.getMessage();
@@ -468,6 +559,11 @@ public final class MainActivity extends Activity {
     private void confirmRecommendedSoundFontDownload() {
         long pending = prefs.getLong(RECOMMENDED_SF2_DOWNLOAD_KEY, -1L);
         if (pending > 0L) { processRecommendedSoundFontDownload(pending); toast("التنزيل السابق محفوظ؛ راجع إشعار التنزيل."); return; }
+        if (SoundFontBank.getActivePath(this) != null) {
+            useExistingSoundFont();
+            toast("وجدنا مكتبة مثبتة لديك بالفعل؛ سنستخدمها بدل تنزيل نسخة أخرى.");
+            return;
+        }
         new AlertDialog.Builder(this).setTitle("تنزيل مكتبة GeneralUser GS")
             .setMessage("سينزّل سكون بنك الأصوات SF2 من مصدره، ويتحقق من سلامته، ثم يثبّته داخل التطبيق ويجعله المكتبة النشطة تلقائيًا. يحتاج إلى إنترنت ومساحة كافية. محرك FluidSynth نفسه مضمّن بالفعل في التطبيق.")
             .setNegativeButton("إلغاء", null)
@@ -537,7 +633,8 @@ public final class MainActivity extends Activity {
             .setItems(choices, (dialog, which) -> {
                 if (which == 0) {
                     SoundFontBank.clearActive(this);
-                    prefs.edit().putBoolean("soundfont_only_mode", false).apply();
+                    prefs.edit().putBoolean("soundfont_only_mode", false)
+                        .putBoolean("soundfont_choice_made", true).apply();
                     toast("تم اختيار المحرك الداخلي.");
                     showTab(3);
                     return;
@@ -550,7 +647,10 @@ public final class MainActivity extends Activity {
                         if (action == 0) {
                             try {
                                 SoundFontBank.setActive(this, chosen);
-                                toast("تم اختيار " + chosen.getName() + ". فعّل زر SoundFont فقط لاستخدامه بدل المحرك الداخلي.");
+                                prefs.edit().putBoolean("soundfont_only_mode", true)
+                                    .putBoolean("soundfont_choice_made", true)
+                                    .putString("last_engine_status", "تم تفعيل المكتبة الموجودة: " + chosen.getName()).apply();
+                                toast("تم اختيار " + chosen.getName() + " وتفعيلها مباشرةً.");
                                 showTab(3);
                             } catch (Exception error) {
                                 toast("تعذر تفعيل المكتبة.");
@@ -1180,13 +1280,15 @@ public final class MainActivity extends Activity {
         soundFontBox.addView(text(
             "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. الطبول تحتاج بنك إيقاع GM داخل المكتبة. الحد 64 MB للمكتبة و128 MB للمجموع.",
             11, MUTED, false));
-        soundFontBox.addView(space(8));
-        soundFontBox.addView(text("تنزيل مكتبة جاهزة", 14, GOLD, true));
-        soundFontBox.addView(text("GeneralUser GS · مكتبة GM تضم 261 إعداد آلة و13 طقم طبول. سيتم التحقق من الملف وتثبيته وتفعيله تلقائيًا.", 11, MUTED, false));
-        soundFontBox.addView(space(6));
-        soundFontBox.addView(actionButton("تنزيل المكتبة وتفعيلها", PURPLE, v -> confirmRecommendedSoundFontDownload()), new LinearLayout.LayoutParams(-1, dp(48)));
-        soundFontBox.addView(space(6));
-        soundFontBox.addView(actionButton("المصدر الرسمي والترخيص", PANEL_2, v -> openRecommendedSoundFontSource()), new LinearLayout.LayoutParams(-1, dp(44)));
+        soundFontBox.addView(space(9));
+        soundFontBox.addView(text("اختر طريقة الحصول على بنك الأصوات", 14, GOLD, true));
+        soundFontBox.addView(text("إذا كان ملف SF2 موجودًا في هاتفك، اختره من الملفات، أو سيستخدم سكون النسخة المحفوظة لديه. لن نعيد تنزيل المكتبة. إذا لم تكن تملك الملف، استخدم خيار التنزيل.", 11, MUTED, false));
+        soundFontBox.addView(space(7));
+        soundFontBox.addView(actionButton("لدي ملف المحرك بالفعل · استخدام الموجود", PURPLE,
+            v -> useExistingSoundFont()), new LinearLayout.LayoutParams(-1, dp(48)));
+        soundFontBox.addView(space(7));
+        soundFontBox.addView(actionButton("ليس لدي الملف · تنزيله الآن", PANEL_2,
+            v -> confirmRecommendedSoundFontDownload()), new LinearLayout.LayoutParams(-1, dp(48)));
         boolean soundFontOnlyMode = prefs.getBoolean("soundfont_only_mode", false);
         soundFontBox.addView(text(soundFontOnlyMode
             ? "الوضع الحالي: SoundFont فقط. لن يعمل مولّد الأصوات الداخلي كبديل."
@@ -1207,11 +1309,13 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     prefs.edit().putBoolean("soundfont_only_mode", true)
+                        .putBoolean("soundfont_choice_made", true)
                         .putString("last_engine_status", "بانتظار تشغيل مقطوعة للتحقق من SoundFont.")
                         .apply();
                     toast("تم تفعيل SoundFont فقط. أوقف المقطوعة الحالية ثم شغّلها من جديد.");
                 } else {
                     prefs.edit().putBoolean("soundfont_only_mode", false)
+                        .putBoolean("soundfont_choice_made", true)
                         .putString("last_engine_status", "بانتظار تشغيل مقطوعة بمحرك سكون الداخلي.")
                         .apply();
                     toast("تمت العودة إلى محرك سكون الداخلي للمقطوعة التالية.");

@@ -3,8 +3,11 @@ package com.sokoon.player;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.pm.PackageManager;
@@ -14,11 +17,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
+import android.text.InputType;
 import android.content.Context;
 import android.database.Cursor;
 import android.media.AudioManager;
@@ -39,6 +44,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -51,13 +57,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final int BG = Color.rgb(16, 13, 29);
-    private static final int PANEL = Color.rgb(33, 26, 53);
-    private static final int PANEL_2 = Color.rgb(43, 34, 66);
-    private static final int PURPLE = Color.rgb(167, 139, 250);
-    private static final int GOLD = Color.rgb(243, 200, 121);
-    private static final int TEXT = Color.rgb(247, 243, 255);
-    private static final int MUTED = Color.rgb(170, 162, 195);
+    private static final int BG = Color.rgb(12, 16, 29);
+    private static final int PANEL = Color.rgb(22, 28, 46);
+    private static final int PANEL_2 = Color.rgb(32, 40, 62);
+    private static final int PURPLE = Color.rgb(177, 160, 255);
+    private static final int GOLD = Color.rgb(226, 190, 128);
+    private static final int TEXT = Color.rgb(244, 246, 255);
+    private static final int MUTED = Color.rgb(159, 170, 194);
     private static final int GREEN = Color.rgb(120, 213, 174);
     private static final int RED = Color.rgb(255, 135, 151);
 
@@ -76,6 +82,12 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_MIC_RECORD = 82;
     private static final int REQUEST_IMPORT_SAMPLE = 83;
     private static final int REQUEST_IMPORT_SOUNDFONT = 84;
+    private static final String RECOMMENDED_SF2_URL = "https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/684543d5e5efaef08d02be50dcda8d552478fa60/GeneralUser-GS.sf2";
+    private static final String RECOMMENDED_SF2_SOURCE = "https://www.schristiancollins.com/generaluser.php";
+    private static final String RECOMMENDED_SF2_SHA256 = "9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe";
+    private static final String RECOMMENDED_SF2_DOWNLOAD_KEY = "recommended_sf2_download_id";
+    private BroadcastReceiver soundFontDownloadReceiver;
+    private boolean soundFontImportInProgress = false;
     private final Handler countInHandler = new Handler(Looper.getMainLooper());
     private MicTakeRecorder micRecorder;
     private ToneGenerator countInTone;
@@ -102,7 +114,10 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         prefs = getSharedPreferences("sokoon_settings", MODE_PRIVATE);
         SampleWavBank.initialize(this);
+        registerSoundFontDownloadReceiver();
         buildShell();
+        long pendingDownload = prefs.getLong(RECOMMENDED_SF2_DOWNLOAD_KEY, -1L);
+        if (pendingDownload > 0L) processRecommendedSoundFontDownload(pendingDownload);
         showTab(0);
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -163,6 +178,8 @@ public final class MainActivity extends Activity {
     }
 
     private void showTab(int tab) {
+        if (editor != null && tab != 1)
+            prefs.edit().putString("last_score", editor.getText().toString()).apply();
         selectedTab = tab;
         status = null;
         currentTitle = null;
@@ -197,98 +214,95 @@ public final class MainActivity extends Activity {
     }
 
     private void showPlayer() {
-        TextView heading = text("مساحة الاستماع", 21, TEXT, true);
-        add(heading, 0, 4);
-        add(text("استمع إلى مقطوعاتك التي أنشأتها من الأكواد.", 12, MUTED, false), 0, 18);
-
+        add(text("المشغّل", 22, TEXT, true), 0, 4);
+        add(text("مساحة هادئة للاستماع والتحكم.", 12, MUTED, false), 0, 14);
         LinearLayout hero = card();
         hero.setGravity(Gravity.CENTER);
-        hero.setPadding(dp(18), dp(26), dp(18), dp(26));
-        TextView emblem = text("♫", 58, GOLD, true);
+        hero.setPadding(dp(18), dp(25), dp(18), dp(25));
+        TextView emblem = text("♫", 54, GOLD, true);
         emblem.setGravity(Gravity.CENTER);
-        hero.addView(emblem, new LinearLayout.LayoutParams(-1, dp(92)));
-        currentTitle = text(currentScoreTitle, 20, TEXT, true);
+        hero.addView(emblem, new LinearLayout.LayoutParams(dp(90), dp(90)));
+        currentTitle = text(currentScoreTitle, 19, TEXT, true);
         currentTitle.setGravity(Gravity.CENTER);
         hero.addView(currentTitle);
-        hero.addView(text("مشغّل المقطوعات الأصلي", 12, MUTED, false));
-        add(hero, 0, 14);
-
-        status = text("الصق مقطوعة من شاشة الأكواد ثم اضغط تشغيل.", 12, MUTED, false);
+        hero.addView(text("مشغّل سكون الصوتي", 12, MUTED, false));
+        String engine = prefs.getString("last_engine_status", "لم يتم تشغيل مقطوعة بعد.");
+        TextView engineLabel = text("حالة المحرك: " + engine, 10, GREEN, false);
+        engineLabel.setGravity(Gravity.CENTER);
+        hero.addView(engineLabel);
+        add(hero, 0, 12);
+        status = text("اختر مقطوعة من المحرّر ثم شغّلها.", 12, MUTED, false);
         status.setGravity(Gravity.CENTER);
-        add(status, 0, 12);
+        add(status, 0, 10);
+        LinearLayout row = new LinearLayout(this);
+        row.addView(actionButton("▶ تشغيل", PURPLE, v -> playScore()),
+            new LinearLayout.LayoutParams(0, dp(48), 1));
+        row.addView(space(7));
+        row.addView(actionButton("Ⅱ إيقاف مؤقت", PANEL_2,
+            v -> sendAction(SokoonPlaybackService.ACTION_PAUSE, null)),
+            new LinearLayout.LayoutParams(0, dp(48), 1));
+        row.addView(space(7));
+        row.addView(actionButton("■ إيقاف", PANEL_2,
+            v -> sendAction(SokoonPlaybackService.ACTION_STOP, null)),
+            new LinearLayout.LayoutParams(0, dp(48), 1));
+        add(row, 0, 10);
+        add(actionButton("فتح محرّر المقطوعات", PANEL_2, v -> showTab(1)), 0, 8);
+        add(actionButton("ضبط الأداء والطبقة", PANEL_2, v -> showPlayerControlsDialog()), 0, 8);
+        LinearLayout note = card();
+        note.setPadding(dp(14), dp(12), dp(14), dp(12));
+        note.addView(text("تشغيل واضح", 14, GOLD, true));
+        note.addView(text("حالة المحرك الظاهرة تساعدك على معرفة المحرك الذي شغّل آخر مقطوعة.", 12, MUTED, false));
+        add(note, 0, 10);
+    }
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setGravity(Gravity.CENTER);
-        controls.addView(actionButton("▶ تشغيل", PURPLE, v -> playScore()));
-        controls.addView(space(8));
-        controls.addView(actionButton("Ⅱ إيقاف مؤقت", PANEL_2, v -> sendAction(SokoonPlaybackService.ACTION_PAUSE, null)));
-        controls.addView(space(8));
-        controls.addView(actionButton("■ إيقاف", PANEL_2, v -> sendAction(SokoonPlaybackService.ACTION_STOP, null)));
-        add(controls, 0, 14);
-
-        LinearLayout energyBox = card();
-        energyBox.setPadding(dp(14), dp(12), dp(14), dp(12));
-        TextView energyTitle = text("طاقة الأداء التفاعلية", 14, GOLD, true);
-        energyBox.addView(energyTitle);
-        TextView energyLabel = text("75% · الطبقات الحساسة للطاقة", 11, MUTED, false);
-        energyBox.addView(energyLabel);
-        SeekBar energySeek = new SeekBar(this);
-        energySeek.setMax(100);
-        energySeek.setProgress(prefs.getInt("energy", 75));
-        energySeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
-        energySeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
-        energyBox.addView(energySeek);
-        energySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seek, int value, boolean fromUser) {
-                energyLabel.setText(value + "% · الطبقات الحساسة للطاقة");
-                if (fromUser) {
-                    prefs.edit().putInt("energy", value).apply();
-                    sendAction(SokoonPlaybackService.ACTION_ENERGY, value / 100f);
-                }
+    private void showPlayerControlsDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        box.addView(text("قوة الاستجابة", 14, TEXT, true));
+        TextView energyLabel = text(prefs.getInt("energy", 75) + "%", 12, GOLD, true);
+        box.addView(energyLabel);
+        SeekBar energy = new SeekBar(this);
+        energy.setMax(100);
+        energy.setProgress(prefs.getInt("energy", 75));
+        box.addView(energy);
+        energy.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                energyLabel.setText(p + "%");
+                if (user) { prefs.edit().putInt("energy", p).apply(); sendAction(SokoonPlaybackService.ACTION_ENERGY, p / 100f); }
             }
-            @Override public void onStartTrackingTouch(SeekBar seek) {}
-            @Override public void onStopTrackingTouch(SeekBar seek) {}
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        add(energyBox, 0, 14);
-
-        LinearLayout transposeBox = card();
-        transposeBox.setPadding(dp(14), dp(12), dp(14), dp(12));
-        transposeBox.addView(text("تحويل طبقة المقطوعة · Live Transpose", 14, GOLD, true));
-        int savedTranspose = prefs.getInt("live_transpose", 0);
-        TextView transposeLabel = text(savedTranspose + " نصف نغمة", 11, MUTED, false);
-        transposeBox.addView(transposeLabel);
-        SeekBar transposeSeek = new SeekBar(this);
-        transposeSeek.setMax(48);
-        transposeSeek.setProgress(savedTranspose + 24);
-        transposeSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
-        transposeSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
-        transposeBox.addView(transposeSeek);
-        transposeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seek, int value, boolean fromUser) {
-                int semitones = value - 24;
-                transposeLabel.setText((semitones > 0 ? "+" : "") + semitones + " نصف نغمة");
-                if (fromUser) {
-                    prefs.edit().putInt("live_transpose", semitones).apply();
-                    sendAction(SokoonPlaybackService.ACTION_TRANSPOSE, (float)semitones);
-                }
+        box.addView(space(8));
+        box.addView(text("تغيير طبقة الصوت", 14, TEXT, true));
+        int saved = prefs.getInt("live_transpose", 0);
+        TextView label = text((saved > 0 ? "+" : "") + saved + " نصف نغمة", 12, GOLD, true);
+        box.addView(label);
+        SeekBar transpose = new SeekBar(this);
+        transpose.setMax(48);
+        transpose.setProgress(saved + 24);
+        box.addView(transpose);
+        transpose.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                int value = p - 24;
+                label.setText((value > 0 ? "+" : "") + value + " نصف نغمة");
+                if (user) { prefs.edit().putInt("live_transpose", value).apply(); sendAction(SokoonPlaybackService.ACTION_TRANSPOSE, (float)value); }
             }
-            @Override public void onStartTrackingTouch(SeekBar seek) {}
-            @Override public void onStopTrackingTouch(SeekBar seek) {}
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        add(transposeBox, 0, 12);
-
-        LinearLayout tips = card();
-        tips.setPadding(dp(15), dp(14), dp(15), dp(14));
-        tips.addView(text("تشغيل سريع وخفيف", 14, GOLD, true));
-        tips.addView(text("الصوت يُولّد في محرك Java مستقل عن الواجهة، ويمكن إبقاء المقطوعة تعمل عند الانتقال إلى تطبيق آخر.", 12, MUTED, false));
-        add(tips, 0, 14);
-        Button edit = actionButton("فتح محرّر المقطوعات", PANEL_2, v -> showTab(1));
-        add(edit, 0, 12);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("إعدادات التشغيل")
+            .setView(box).setPositiveButton("تم", null).create();
+        showReadableDialog(dialog);
     }
 
     private void showEditor() {
-        add(text("محرّر المقطوعات", 21, TEXT, true), 0, 4);
-        add(text("الصق كود JSON. الفحص والتشغيل يتمان في Java، دون WebView.", 12, MUTED, false), 0, 12);
+        add(text("محرّر المقطوعات", 22, TEXT, true), 0, 4);
+        add(text("كود JSON فقط · افحص المقطوعة قبل تشغيلها.", 12, MUTED, false), 0, 12);
+        LinearLayout card = card();
+        card.setPadding(dp(10), dp(10), dp(10), dp(10));
+        card.addView(text("كود المقطوعة", 12, GOLD, true));
         editor = new EditText(this);
         editor.setTextColor(TEXT);
         editor.setHintTextColor(MUTED);
@@ -298,43 +312,78 @@ public final class MainActivity extends Activity {
         editor.setGravity(Gravity.TOP | Gravity.LEFT);
         editor.setTextDirection(View.TEXT_DIRECTION_LTR);
         editor.setSingleLine(false);
-        editor.setHorizontallyScrolling(true);
+        editor.setHorizontallyScrolling(false);
+        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editor.setPadding(dp(13), dp(13), dp(13), dp(13));
-        editor.setMinLines(14);
-        editor.setBackground(round(Color.rgb(14, 11, 25), 15));
+        editor.setMinLines(12);
+        editor.setBackground(round(Color.rgb(10, 14, 25), 15));
         String saved = prefs.getString("last_score", "");
-        editor.setText(saved.isEmpty() ? DEMO : saved);
-        add(editor, 0, 10);
-        LinearLayout row = new LinearLayout(this);
-        row.addView(actionButton("فحص الكود", PANEL_2, v -> validateEditor()), new LinearLayout.LayoutParams(0, dp(48), 1));
-        row.addView(space(7));
-        row.addView(actionButton("تشغيل", PURPLE, v -> playScore()), new LinearLayout.LayoutParams(0, dp(48), 1));
-        add(row, 0, 8);
+        editor.setText(saved);
+        card.addView(editor, new LinearLayout.LayoutParams(-1, dp(260)));
+        add(card, 0, 8);
+        LinearLayout row1 = new LinearLayout(this);
+        row1.addView(actionButton("فحص الكود", PANEL_2, v -> validateEditor()), new LinearLayout.LayoutParams(0, dp(48), 1));
+        row1.addView(space(7));
+        row1.addView(actionButton("▶ تشغيل", PURPLE, v -> playScore()), new LinearLayout.LayoutParams(0, dp(48), 1));
+        add(row1, 0, 7);
         LinearLayout row2 = new LinearLayout(this);
         row2.addView(actionButton("حفظ في المكتبة", PANEL_2, v -> saveScoreDialog()), new LinearLayout.LayoutParams(0, dp(46), 1));
         row2.addView(space(7));
-        row2.addView(actionButton("مقطوعة تجريبية", PANEL_2, v -> { editor.setText(DEMO); toast("تم إدراج المقطوعة التجريبية"); }), new LinearLayout.LayoutParams(0, dp(46), 1));
-        add(row2, 0, 8);
-        add(actionButton("إضافة عينة WAV من الهاتف", GOLD, v -> importWavSample()), 0, 8);
-        add(actionButton("العينات المستوردة وطريقة استخدامها", PANEL_2, v -> showImportedSamples()), 0, 8);
-        add(actionButton("تجربة الإيقاع الحديث · الميزات الجديدة", GOLD, v -> loadModernDemo()), 0, 8);
-        add(actionButton("تجربة المحرك التفاعلي V2 · Patterns / Swing / Energy", GOLD, v -> loadAdaptiveDemo()), 0, 8);
-        add(actionButton("تجربة محرك V3 · Dynamic EQ / Mod / Groove / Scale", GOLD, v -> loadAdvancedDemo()), 0, 8);
-        add(actionButton("اختبار مكتبة SoundFont · Piano / Strings / Flute / Drums", GOLD, v -> loadSoundFontDemo()), 0, 8);
-        add(actionButton("دليل إنشاء مقطوعة بالذكاء الاصطناعي", PANEL_2,
-            v -> showAiMusicGuide()), 0, 8);
-        add(actionButton("Cue / انتقال بين المقاطع + Loop", GOLD, v -> showTransportTools()), 0, 8);
-        add(actionButton("مقارنة A/B · حفظ ومقارنة نسختين", PANEL_2, v -> showABControls()), 0, 8);
-        add(actionButton("تسجيل صوت فوق الإيقاع · عد 4 نبضات", GOLD, v -> toggleVocalTake()), 0, 8);
-        add(actionButton("حفظ WAV في تطبيقات الموسيقى", GOLD, v -> exportWavDialog()), 0, 8);
-        add(actionButton("تحكم بالمسارات · Mute / Solo", PANEL_2, v -> showTrackControls()), 0, 8);
-        status = text("قاموس " + InstrumentCatalog.size() +
-            " اسم آلة · 64 صوتًا متزامنًا · Velocity Layers وMod Matrix وScale Lock وDynamic EQ · عينات WAV.", 11, MUTED, false);
-        add(status, 0, 10);
-        add(actionButton("عرض قاموس الآلات الموسيقية", PANEL_2, v -> showInstrumentCatalog()), 0, 8);
+        row2.addView(actionButton("مسح الكود", Color.rgb(118, 48, 66), v -> clearEditorCode()), new LinearLayout.LayoutParams(0, dp(46), 1));
+        add(row2, 0, 7);
+        LinearLayout row3 = new LinearLayout(this);
+        row3.addView(actionButton("تعليمات الذكاء الاصطناعي", PANEL_2, v -> showAiMusicGuide()), new LinearLayout.LayoutParams(0, dp(46), 1));
+        row3.addView(space(7));
+        row3.addView(actionButton("أدوات إضافية", PANEL_2, v -> showEditorTools()), new LinearLayout.LayoutParams(0, dp(46), 1));
+        add(row3, 0, 8);
+        status = text(saved.trim().isEmpty() ? "المحرّر فارغ. الصق كودًا أو افتح مثالًا من الأدوات." : "تم استعادة آخر كود محفوظ.", 11, MUTED, false);
+        add(status, 0, 12);
     }
 
+    private void clearEditorCode() {
+        if (editor == null) return;
+        editor.setText("");
+        prefs.edit().putString("last_score", "").apply();
+        currentScoreTitle = "لم تُحمّل مقطوعة بعد";
+        if (status != null) status.setText("تم مسح كود المقطوعة.");
+        editor.requestFocus();
+        toast("تم مسح كود المقطوعة.");
+    }
 
+    private void showEditorTools() {
+        final String[] items = {
+            "إدراج مثال جاهز", "استيراد عينة WAV", "العينات المستوردة",
+            "أمثلة المحركات والإيقاعات", "Cue / Loop", "مقارنة A / B",
+            "تسجيل صوت", "تصدير WAV", "التحكم بالمسارات", "قاموس الآلات"
+        };
+        new AlertDialog.Builder(this).setTitle("أدوات إضافية").setItems(items, (d, which) -> {
+            switch (which) {
+                case 0: if (editor != null) { editor.setText(DEMO); if (status != null) status.setText("أدرج المثال. افحصه قبل التشغيل."); } break;
+                case 1: importWavSample(); break;
+                case 2: showImportedSamples(); break;
+                case 3: showDemoMenu(); break;
+                case 4: showTransportTools(); break;
+                case 5: showABControls(); break;
+                case 6: toggleVocalTake(); break;
+                case 7: exportWavDialog(); break;
+                case 8: showTrackControls(); break;
+                case 9: showInstrumentCatalog(); break;
+            }
+        }).setNegativeButton("إغلاق", null).show();
+    }
+
+    private void showDemoMenu() {
+        final String[] items = {"رحلة المحارب", "الإيقاع الحديث", "المحرك التفاعلي V2", "محرك V3 المتقدم", "اختبار SoundFont"};
+        new AlertDialog.Builder(this).setTitle("أمثلة جاهزة").setItems(items, (d, which) -> {
+            switch (which) {
+                case 0: if (editor != null) { editor.setText(DEMO); if (status != null) status.setText("المثال الأساسي جاهز للفحص."); } break;
+                case 1: loadModernDemo(); break;
+                case 2: loadAdaptiveDemo(); break;
+                case 3: loadAdvancedDemo(); break;
+                case 4: loadSoundFontDemo(); break;
+            }
+        }).setNegativeButton("إغلاق", null).show();
+    }
 
     private void importSoundFontFile() {
         try {
@@ -348,35 +397,123 @@ public final class MainActivity extends Activity {
     }
 
     private void handleImportedSoundFont(Uri uri) {
+        handleImportedSoundFont(uri, -1L);
+    }
+
+    private void handleImportedSoundFont(Uri uri, long downloadId) {
         if (uri == null) return;
-        String displayName = "soundfont.sf2";
+        String displayName = downloadId > 0L ? "GeneralUser-GS.sf2" : "soundfont.sf2";
         Cursor cursor = null;
         try {
-            cursor = getContentResolver().query(uri,
-                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
             if (cursor != null && cursor.moveToFirst()) {
                 int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (index >= 0) displayName = cursor.getString(index);
+                if (index >= 0) { String n = cursor.getString(index); if (n != null && !n.trim().isEmpty()) displayName = n; }
             }
         } catch (Exception ignored) {
-        } finally {
-            if (cursor != null) cursor.close();
-        }
-        final String selectedName = displayName;
+        } finally { if (cursor != null) cursor.close(); }
+        final String chosenName = displayName;
         exportExecutor.execute(() -> {
             try {
-                File imported = SoundFontBank.importFrom(this, uri, selectedName);
-                SoundFontBank.setActive(this, imported);
+                if (downloadId > 0L) verifyRecommendedSoundFont(uri);
+                File file = SoundFontBank.importFrom(this, uri, chosenName);
+                SoundFontBank.setActive(this, file);
+                if (downloadId > 0L) {
+                    prefs.edit().putBoolean("soundfont_only_mode", true)
+                        .putString("last_engine_status", "تم تنزيل GeneralUser GS وتفعيلها. شغّل مقطوعة جديدة.")
+                        .remove(RECOMMENDED_SF2_DOWNLOAD_KEY).apply();
+                    DownloadManager dm = (DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                    if (dm != null) dm.remove(downloadId);
+                }
                 runOnUiThread(() -> {
-                    toast("تم استيراد " + imported.getName() + " وتعيينها كمكتبة نشطة. فعّل وضع SoundFont من الإعدادات لاستخدامها بدل المحرك الداخلي.");
-                    if (selectedTab == 3) showTab(3);
+                    soundFontImportInProgress = false;
+                    toast(downloadId > 0L
+                        ? "تم تثبيت مكتبة GeneralUser GS وتفعيل SoundFont فقط. شغّل مقطوعة جديدة."
+                        : "تم استيراد " + file.getName() + " وتعيينها كمكتبة نشطة.");
+                    if (downloadId > 0L && selectedTab == 3) showTab(3);
                 });
             } catch (Exception error) {
-                String message = error.getMessage() == null
-                    ? "تعذر استيراد مكتبة الصوت." : error.getMessage();
-                runOnUiThread(() -> toast("فشل استيراد SoundFont: " + message));
+                String message = error.getMessage();
+                runOnUiThread(() -> { soundFontImportInProgress = false; toast("فشل تثبيت المكتبة: " + message); });
             }
         });
+    }
+
+    private void verifyRecommendedSoundFont(Uri uri) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IllegalStateException("تعذر فتح الملف المنزّل.");
+            byte[] buffer = new byte[32768]; int n;
+            while ((n = input.read(buffer)) != -1) digest.update(buffer, 0, n);
+        }
+        StringBuilder actual = new StringBuilder();
+        for (byte b : digest.digest()) actual.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        if (!RECOMMENDED_SF2_SHA256.equals(actual.toString()))
+            throw new IllegalArgumentException("لم ينجح التحقق من سلامة مكتبة SF2؛ لن يتم تثبيتها.");
+    }
+
+    private void registerSoundFontDownloadReceiver() {
+        soundFontDownloadReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (intent == null || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) return;
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+                if (id == prefs.getLong(RECOMMENDED_SF2_DOWNLOAD_KEY, -2L)) processRecommendedSoundFontDownload(id);
+            }
+        };
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(soundFontDownloadReceiver, filter, Context.RECEIVER_EXPORTED);
+        else registerReceiver(soundFontDownloadReceiver, filter);
+    }
+
+    private void confirmRecommendedSoundFontDownload() {
+        long pending = prefs.getLong(RECOMMENDED_SF2_DOWNLOAD_KEY, -1L);
+        if (pending > 0L) { processRecommendedSoundFontDownload(pending); toast("التنزيل السابق محفوظ؛ راجع إشعار التنزيل."); return; }
+        new AlertDialog.Builder(this).setTitle("تنزيل مكتبة GeneralUser GS")
+            .setMessage("سينزّل سكون بنك الأصوات SF2 من مصدره، ويتحقق من سلامته، ثم يثبّته داخل التطبيق ويجعله المكتبة النشطة تلقائيًا. يحتاج إلى إنترنت ومساحة كافية. محرك FluidSynth نفسه مضمّن بالفعل في التطبيق.")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("تنزيل وتفعيل", (d, w) -> enqueueRecommendedSoundFontDownload()).show();
+    }
+
+    private void enqueueRecommendedSoundFontDownload() {
+        try {
+            DownloadManager dm = (DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+            if (dm == null) { toast("خدمة التنزيل في Android غير متاحة."); return; }
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(RECOMMENDED_SF2_URL));
+            request.setTitle("مكتبة سكون · GeneralUser GS");
+            request.setDescription("تنزيل مكتبة SF2 والتحقق منها وتثبيتها داخل سكون.");
+            request.setMimeType("application/octet-stream");
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(false);
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "GeneralUser-GS.sf2");
+            long id = dm.enqueue(request);
+            prefs.edit().putLong(RECOMMENDED_SF2_DOWNLOAD_KEY, id).apply();
+            toast("بدأ التنزيل. سيُثبت التطبيق المكتبة ويفعّلها تلقائيًا عند اكتماله.");
+        } catch (Exception e) { toast("تعذر بدء التنزيل: " + e.getMessage()); }
+    }
+
+    private void processRecommendedSoundFontDownload(long id) {
+        if (soundFontImportInProgress) return;
+        DownloadManager dm = (DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+        if (dm == null) return;
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+            if (c == null || !c.moveToFirst()) return;
+            int col = c.getColumnIndex(DownloadManager.COLUMN_STATUS);
+            if (col < 0) return;
+            int state = c.getInt(col);
+            if (state == DownloadManager.STATUS_SUCCESSFUL) {
+                Uri uri = dm.getUriForDownloadedFile(id);
+                if (uri == null) { toast("اكتمل التنزيل لكن تعذر فتح الملف."); return; }
+                soundFontImportInProgress = true;
+                handleImportedSoundFont(uri, id);
+            } else if (state == DownloadManager.STATUS_FAILED) {
+                int rc = c.getColumnIndex(DownloadManager.COLUMN_REASON);
+                int reason = rc >= 0 ? c.getInt(rc) : -1;
+                prefs.edit().remove(RECOMMENDED_SF2_DOWNLOAD_KEY).apply();
+                dm.remove(id);
+                toast("فشل تنزيل مكتبة الصوت. رمز الخطأ: " + reason);
+            }
+        } catch (Exception e) { toast("تعذر التحقق من التنزيل: " + e.getMessage()); }
     }
 
     private void showSoundFontManager() {
@@ -993,6 +1130,11 @@ public final class MainActivity extends Activity {
         if (neutral != null) neutral.setTextColor(GOLD);
     }
 
+    private void openRecommendedSoundFontSource() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RECOMMENDED_SF2_SOURCE))); }
+        catch (Exception e) { toast("تعذر فتح صفحة مصدر المكتبة."); }
+    }
+
     private void showSettings() {
         add(text("الإعدادات", 21, TEXT, true), 0, 4);
         add(text("تحكم في تجربة الاستماع.", 12, MUTED, false), 0, 15);
@@ -1038,6 +1180,13 @@ public final class MainActivity extends Activity {
         soundFontBox.addView(text(
             "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. الطبول تحتاج بنك إيقاع GM داخل المكتبة. الحد 64 MB للمكتبة و128 MB للمجموع.",
             11, MUTED, false));
+        soundFontBox.addView(space(8));
+        soundFontBox.addView(text("تنزيل مكتبة جاهزة", 14, GOLD, true));
+        soundFontBox.addView(text("GeneralUser GS · مكتبة GM تضم 261 إعداد آلة و13 طقم طبول. سيتم التحقق من الملف وتثبيته وتفعيله تلقائيًا.", 11, MUTED, false));
+        soundFontBox.addView(space(6));
+        soundFontBox.addView(actionButton("تنزيل المكتبة وتفعيلها", PURPLE, v -> confirmRecommendedSoundFontDownload()), new LinearLayout.LayoutParams(-1, dp(48)));
+        soundFontBox.addView(space(6));
+        soundFontBox.addView(actionButton("المصدر الرسمي والترخيص", PANEL_2, v -> openRecommendedSoundFontSource()), new LinearLayout.LayoutParams(-1, dp(44)));
         boolean soundFontOnlyMode = prefs.getBoolean("soundfont_only_mode", false);
         soundFontBox.addView(text(soundFontOnlyMode
             ? "الوضع الحالي: SoundFont فقط. لن يعمل مولّد الأصوات الداخلي كبديل."
@@ -1182,7 +1331,8 @@ public final class MainActivity extends Activity {
 
     private void playScore() {
         if (editor == null) {
-            String raw = prefs.getString("last_score", DEMO);
+            String raw = prefs.getString("last_score", "");
+            if (raw.trim().isEmpty()) { toast("لا توجد مقطوعة. افتح المحرّر والصق كودًا أولًا."); showTab(1); return; }
             playJson(raw, "مقطوعة سكون");
             return;
         }
@@ -1444,7 +1594,7 @@ public final class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setBackground(round(PANEL, 19));
+        layout.setBackground(round(PANEL, 21));
         return layout;
     }
 
@@ -1462,12 +1612,12 @@ public final class MainActivity extends Activity {
     private Button actionButton(String label, int color, View.OnClickListener click) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(12);
+        button.setTextSize(13);
         button.setAllCaps(false);
         button.setTextColor((color == GOLD || color == PURPLE) ? BG : TEXT);
         button.setMinHeight(dp(44));
         button.setPadding(dp(10), dp(5), dp(10), dp(5));
-        button.setBackground(round(color, 13));
+        button.setBackground(round(color, 16));
         button.setOnClickListener(click);
         return button;
     }
@@ -1504,6 +1654,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (soundFontDownloadReceiver != null) { try { unregisterReceiver(soundFontDownloadReceiver); } catch (Exception ignored) {} soundFontDownloadReceiver = null; }
         parserExecutor.shutdownNow();
         exportExecutor.shutdownNow();
         countInHandler.removeCallbacksAndMessages(null);

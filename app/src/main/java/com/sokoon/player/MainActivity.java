@@ -1241,137 +1241,261 @@ public final class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        add(text("الإعدادات", 21, TEXT, true), 0, 4);
-        add(text("تحكم في تجربة الاستماع.", 12, MUTED, false), 0, 15);
-        LinearLayout box = card();
-        box.setPadding(dp(15), dp(16), dp(15), dp(16));
-        box.addView(text("مستوى الصوت", 15, TEXT, true));
-        SeekBar seek = new SeekBar(this);
-        seek.setMax(100);
-        seek.setProgress(prefs.getInt("volume", 78));
-        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
-        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
-        box.addView(seek);
-        TextView volumeLabel = text(seek.getProgress() + "%", 12, GOLD, true);
-        box.addView(volumeLabel);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int value, boolean user) {
-                volumeLabel.setText(value + "%");
-                prefs.edit().putInt("volume", value).apply();
-                sendAction(SokoonPlaybackService.ACTION_VOLUME, value / 100f);
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) {}
-        });
-        add(box, 0, 12);
+        add(text("الإعدادات", 23, TEXT, true), 0, 4);
+        add(text("اضبط الصوت والمحركات ومكتبات الآلات من مكان واحد.", 12, MUTED, false), 0, 13);
 
-        LinearLayout soundFontBox = card();
-        soundFontBox.setPadding(dp(15), dp(15), dp(15), dp(15));
-        soundFontBox.addView(text("مكتبات الآلات الواقعية", 15, GOLD, true));
-        soundFontBox.addView(text("المكتبة النشطة: " + SoundFontBank.getActiveName(this),
-            12, TEXT, true));
-        ArrayList<File> installedSoundFonts = SoundFontBank.list(this);
-        long installedSoundFontBytes = 0L;
-        for (File bank : installedSoundFonts) installedSoundFontBytes += bank.length();
-        soundFontBox.addView(text("المكتبات المثبتة: " + installedSoundFonts.size() +
-            " · المساحة المستخدمة: " +
-            String.format(java.util.Locale.ROOT, "%.1f MB", installedSoundFontBytes / 1048576.0),
-            11, MUTED, false));
-        soundFontBox.addView(text(
-            (FluidSynthEngine.isLibraryAvailable()
-                ? "تم تحميل المكتبتين الأصليتين: "
-                : "فشل تحميل المكتبات الأصلية: ") + FluidSynthEngine.getLibraryDiagnostic(),
-            11, FluidSynthEngine.isLibraryAvailable() ? GREEN : GOLD, false));
-        soundFontBox.addView(text(
-            "استورد ملف SF2 بعد فك ضغطه إن كان داخل ZIP. الطبول تحتاج بنك إيقاع GM داخل المكتبة. الحد 64 MB للمكتبة و128 MB للمجموع.",
-            11, MUTED, false));
-        soundFontBox.addView(space(9));
-        soundFontBox.addView(text("اختر طريقة الحصول على بنك الأصوات", 14, GOLD, true));
-        soundFontBox.addView(text("إذا كان ملف SF2 موجودًا في هاتفك، اختره من الملفات، أو سيستخدم سكون النسخة المحفوظة لديه. لن نعيد تنزيل المكتبة. إذا لم تكن تملك الملف، استخدم خيار التنزيل.", 11, MUTED, false));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("لدي ملف المحرك بالفعل · استخدام الموجود", PURPLE,
-            v -> useExistingSoundFont()), new LinearLayout.LayoutParams(-1, dp(48)));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("ليس لدي الملف · تنزيله الآن", PANEL_2,
-            v -> confirmRecommendedSoundFontDownload()), new LinearLayout.LayoutParams(-1, dp(48)));
         boolean soundFontOnlyMode = prefs.getBoolean("soundfont_only_mode", false);
         boolean soundFontEnabled = prefs.getBoolean("soundfont_enabled", soundFontOnlyMode);
-        soundFontBox.addView(text(!soundFontEnabled
-            ? "الوضع الحالي: محرك سكون الداخلي فقط."
-            : soundFontOnlyMode
-                ? "الوضع الحالي: SoundFont فقط. لا يوجد رجوع للمحرك الداخلي."
-                : "الوضع الحالي: FluidSynth مع التوافق الداخلي للآلات غير المدعومة.",
-            12, soundFontEnabled ? GREEN : GOLD, true));
-        soundFontBox.addView(text("حالة المحرك: " + prefs.getString("last_engine_status", "لم يتم تشغيل مقطوعة بعد."),
-            11, MUTED, false));
-        String engineActionLabel = !soundFontEnabled
-            ? "تشغيل SoundFont مع التوافق الداخلي"
-            : soundFontOnlyMode
-                ? "إيقاف SoundFont والعودة للمحرك الداخلي"
-                : "استخدام SoundFont فقط دون توافق داخلي";
-        soundFontBox.addView(actionButton(engineActionLabel,
-            soundFontEnabled ? PANEL_2 : PURPLE, v -> {
-                if (!soundFontEnabled) {
-                    if (!FluidSynthEngine.isLibraryAvailable()) {
-                        toast("تعذر تحميل محرك FluidSynth: " + FluidSynthEngine.getLibraryDiagnostic());
-                        return;
-                    }
-                    if (SoundFontBank.getActivePath(this) == null) {
-                        toast("استورد مكتبة SF2 واخترها كمكتبة نشطة أولًا.");
-                        return;
-                    }
-                    prefs.edit().putBoolean("soundfont_enabled", true)
-                        .putBoolean("soundfont_only_mode", false)
-                        .putBoolean("soundfont_choice_made", true)
-                        .putString("last_engine_status", "سيُستخدم FluidSynth مع التوافق الداخلي في التشغيل التالي.")
-                        .apply();
-                    toast("تم تشغيل SoundFont مع التوافق الداخلي. شغّل المقطوعة من جديد.");
-                } else if (!soundFontOnlyMode) {
-                    prefs.edit().putBoolean("soundfont_only_mode", true)
-                        .putBoolean("soundfont_choice_made", true)
-                        .putString("last_engine_status", "سيُستخدم SoundFont فقط دون المحرك الداخلي في التشغيل التالي.")
-                        .apply();
-                    toast("تم اختيار SoundFont فقط. أي آلة غير مدعومة ستظهر كخطأ واضح.");
-                } else {
-                    prefs.edit().putBoolean("soundfont_enabled", false)
-                        .putBoolean("soundfont_only_mode", false)
-                        .putBoolean("soundfont_choice_made", true)
-                        .putString("last_engine_status", "سيعمل محرك سكون الداخلي فقط في التشغيل التالي.")
-                        .apply();
-                    toast("تم إيقاف SoundFont والعودة إلى محرك سكون الداخلي.");
-                }
-                showTab(3);
-            }), new LinearLayout.LayoutParams(-1, dp(48)));
-        soundFontBox.addView(text(
-            "الوضع التوافقي يستخدم أصوات SF2 للآلات التي يدعمها ويكمل البقية بالمحرك الداخلي. وضع SoundFont فقط يمنع التوافق؛ وقد يرفض المقطوعة إذا احتوت آلة أو ميزة غير مدعومة. الطبول تحتاج بنك إيقاع داخل SF2.",
-            11, MUTED, false));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("＋ استيراد مكتبة SF2", PURPLE,
-            v -> importSoundFontFile()), new LinearLayout.LayoutParams(-1, dp(44)));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("إدارة المكتبات وتغيير النشطة", PANEL_2,
-            v -> showSoundFontManager()), new LinearLayout.LayoutParams(-1, dp(44)));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("افتح اختبار الآلات والإيقاع", GOLD, v -> {
-            showTab(1);
-            loadSoundFontDemo();
-        }), new LinearLayout.LayoutParams(-1, dp(44)));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("اختبار فعلي لمحرك FluidSynth وملف SF2", PURPLE,
-            v -> testSoundFontEngine()), new LinearLayout.LayoutParams(-1, dp(48)));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("تعليمات الذكاء الاصطناعي لإنشاء مقطوعة", PANEL_2,
-            v -> showAiMusicGuide()), new LinearLayout.LayoutParams(-1, dp(44)));
-        soundFontBox.addView(space(7));
-        soundFontBox.addView(actionButton("التراخيص والمصادر المفتوحة", PANEL_2,
-            v -> showThirdPartyLicenses()), new LinearLayout.LayoutParams(-1, dp(44)));
-        add(soundFontBox, 0, 12);
+        int selectedMode = !soundFontEnabled ? 0 : (soundFontOnlyMode ? 2 : 1);
+        String[] modeNames = {
+            "محرك سكون الداخلي",
+            "FluidSynth مع التوافق",
+            "SoundFont فقط"
+        };
+        String activeName = SoundFontBank.getActiveName(this);
+        String activePath = SoundFontBank.getActivePath(this);
+        File activeFile = activePath == null ? null : new File(activePath);
 
-        LinearLayout about = card();
-        about.setPadding(dp(15), dp(15), dp(15), dp(15));
-        about.addView(text("حول سكون", 15, GOLD, true));
-        about.addView(text("محرك Java داخلي مع FluidSynth اختياري لمكتبات SoundFont · يعمل التشغيل دون اتصال بعد استيراد المكتبة.", 12, MUTED, false));
-        add(about, 0, 10);
+        LinearLayout overview = card();
+        overview.setPadding(dp(15), dp(14), dp(15), dp(14));
+        overview.addView(text("حالة إعداداتك", 13, GOLD, true));
+        TextView currentMode = text(modeNames[selectedMode], 18, TEXT, true);
+        overview.addView(currentMode);
+        overview.addView(text(activeFile != null && activeFile.isFile()
+            ? "المكتبة النشطة: " + activeName + " · " +
+                String.format(java.util.Locale.ROOT, "%.1f MB", activeFile.length() / 1048576.0)
+            : "لا توجد مكتبة SoundFont نشطة حاليًا.", 11, MUTED, false));
+        overview.addView(text("سيتم تطبيق اختيار المحرك عند تشغيل المقطوعة التالية.",
+            11, GREEN, false));
+        add(overview, 0, 11);
+
+        LinearLayout volumeBox = card();
+        volumeBox.setPadding(dp(15), dp(14), dp(15), dp(14));
+        volumeBox.addView(text("مستوى الصوت", 15, TEXT, true));
+        volumeBox.addView(text("تحكم في مستوى صوت المقطوعة أثناء التشغيل والتصدير.", 11, MUTED, false));
+        SeekBar volumeSeek = new SeekBar(this);
+        volumeSeek.setMax(100);
+        volumeSeek.setProgress(prefs.getInt("volume", 78));
+        volumeSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        volumeSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        volumeBox.addView(volumeSeek, new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView volumeValue = text(volumeSeek.getProgress() + "%", 13, GOLD, true);
+        volumeValue.setGravity(Gravity.CENTER);
+        volumeBox.addView(volumeValue);
+        volumeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int value, boolean user) {
+                volumeValue.setText(value + "%");
+                if (user) {
+                    prefs.edit().putInt("volume", value).apply();
+                    sendAction(SokoonPlaybackService.ACTION_VOLUME, value / 100f);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) {}
+            @Override public void onStopTrackingTouch(SeekBar seek) {}
+        });
+        add(volumeBox, 0, 10);
+
+        LinearLayout performanceBox = card();
+        performanceBox.setPadding(dp(15), dp(14), dp(15), dp(14));
+        performanceBox.addView(text("الأداء والطبقة", 15, TEXT, true));
+        performanceBox.addView(text("غيّر قوة التعبير أو ارفع وخفّض طبقة المقطوعة دون تعديل JSON.",
+            11, MUTED, false));
+
+        TextView energyTitle = text("قوة الأداء · " + prefs.getInt("energy", 75) + "%",
+            12, GOLD, true);
+        performanceBox.addView(energyTitle);
+        SeekBar energySeek = new SeekBar(this);
+        energySeek.setMax(100);
+        energySeek.setProgress(prefs.getInt("energy", 75));
+        energySeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        energySeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        performanceBox.addView(energySeek, new LinearLayout.LayoutParams(-1, dp(42)));
+        energySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int value, boolean user) {
+                energyTitle.setText("قوة الأداء · " + value + "%");
+                if (user) {
+                    prefs.edit().putInt("energy", value).apply();
+                    sendAction(SokoonPlaybackService.ACTION_ENERGY, value / 100f);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) {}
+            @Override public void onStopTrackingTouch(SeekBar seek) {}
+        });
+
+        int savedTranspose = prefs.getInt("live_transpose", 0);
+        TextView transposeTitle = text("طبقة الصوت · " +
+            (savedTranspose > 0 ? "+" : "") + savedTranspose + " نصف نغمة",
+            12, GOLD, true);
+        performanceBox.addView(space(5));
+        performanceBox.addView(transposeTitle);
+        SeekBar transposeSeek = new SeekBar(this);
+        transposeSeek.setMax(48);
+        transposeSeek.setProgress(Math.max(0, Math.min(48, savedTranspose + 24)));
+        transposeSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(PURPLE));
+        transposeSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));
+        performanceBox.addView(transposeSeek, new LinearLayout.LayoutParams(-1, dp(42)));
+        transposeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int progress, boolean user) {
+                int value = progress - 24;
+                transposeTitle.setText("طبقة الصوت · " +
+                    (value > 0 ? "+" : "") + value + " نصف نغمة");
+                if (user) {
+                    prefs.edit().putInt("live_transpose", value).apply();
+                    sendAction(SokoonPlaybackService.ACTION_TRANSPOSE, (float)value);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) {}
+            @Override public void onStopTrackingTouch(SeekBar seek) {}
+        });
+        add(performanceBox, 0, 10);
+
+        LinearLayout engineBox = card();
+        engineBox.setPadding(dp(15), dp(14), dp(15), dp(14));
+        engineBox.addView(text("اختيار محرك الصوت", 16, GOLD, true));
+        engineBox.addView(text("اختر وضعًا واضحًا. الوضع التوافقي هو الأنسب لمعظم المقطوعات؛ لأنه يستخدم مكتبة SF2 عند دعم الآلة، ويكمل البقية بالمحرك الداخلي.",
+            11, MUTED, false));
+        addEngineModeOption(engineBox, "المحرك الداخلي فقط",
+            "يستخدم أصوات سكون الداخلية دون تحميل مكتبة خارجية.", 0, selectedMode);
+        addEngineModeOption(engineBox, "FluidSynth مع التوافق الداخلي",
+            "يستخدم SoundFont للآلات المتوافقة ويكمل الآلات أو المؤثرات غير المدعومة.", 1, selectedMode);
+        addEngineModeOption(engineBox, "SoundFont فقط",
+            "لا يسمح بالرجوع للمحرك الداخلي؛ وقد يرفض أي مقطوعة تحتوي عناصر غير مدعومة.", 2, selectedMode);
+        add(engineBox, 0, 10);
+
+        LinearLayout libraryBox = card();
+        libraryBox.setPadding(dp(15), dp(14), dp(15), dp(14));
+        libraryBox.addView(text("مكتبات الآلات الواقعية", 16, GOLD, true));
+        ArrayList<File> installedSoundFonts = SoundFontBank.list(this);
+        long installedBytes = 0L;
+        for (File bank : installedSoundFonts) installedBytes += bank.length();
+        libraryBox.addView(text("المكتبة النشطة: " + activeName, 13, TEXT, true));
+        libraryBox.addView(text("المكتبات المثبتة: " + installedSoundFonts.size() +
+            " · المساحة المستخدمة: " +
+            String.format(java.util.Locale.ROOT, "%.1f MB", installedBytes / 1048576.0),
+            11, MUTED, false));
+        boolean nativeReady = FluidSynthEngine.isLibraryAvailable();
+        libraryBox.addView(text(nativeReady
+            ? "حالة FluidSynth: جاهز للعمل على هذا الجهاز."
+            : "حالة FluidSynth: غير جاهز · " + FluidSynthEngine.getLibraryDiagnostic(),
+            11, nativeReady ? GREEN : RED, false));
+        libraryBox.addView(text("استورد ملفًا بصيغة SF2. إذا كان داخل ZIP ففك ضغطه أولًا. الحد 64 MB لكل مكتبة و128 MB لإجمالي المكتبات.",
+            11, MUTED, false));
+
+        LinearLayout libraryRowOne = new LinearLayout(this);
+        libraryRowOne.setOrientation(LinearLayout.HORIZONTAL);
+        libraryRowOne.addView(actionButton("استخدام المكتبة الموجودة", PANEL_2,
+            v -> useExistingSoundFont()), new LinearLayout.LayoutParams(0, dp(48), 1));
+        libraryRowOne.addView(space(7));
+        libraryRowOne.addView(actionButton("＋ استيراد SF2", PURPLE,
+            v -> importSoundFontFile()), new LinearLayout.LayoutParams(0, dp(48), 1));
+        libraryBox.addView(space(7));
+        libraryBox.addView(libraryRowOne);
+
+        LinearLayout libraryRowTwo = new LinearLayout(this);
+        libraryRowTwo.setOrientation(LinearLayout.HORIZONTAL);
+        libraryRowTwo.addView(actionButton("تنزيل بنك أصوات", PANEL_2,
+            v -> confirmRecommendedSoundFontDownload()),
+            new LinearLayout.LayoutParams(0, dp(48), 1));
+        libraryRowTwo.addView(space(7));
+        libraryRowTwo.addView(actionButton("إدارة المكتبات", PANEL_2,
+            v -> showSoundFontManager()), new LinearLayout.LayoutParams(0, dp(48), 1));
+        libraryBox.addView(space(7));
+        libraryBox.addView(libraryRowTwo);
+
+        libraryBox.addView(space(7));
+        libraryBox.addView(actionButton("اختبار فعلي لمحرك FluidSynth وملف SF2",
+            GOLD, v -> testSoundFontEngine()), new LinearLayout.LayoutParams(-1, dp(48)));
+        libraryBox.addView(space(7));
+        libraryBox.addView(actionButton("فتح مقطوعة اختبار الآلات والإيقاع",
+            PANEL_2, v -> {
+                showTab(1);
+                loadSoundFontDemo();
+            }), new LinearLayout.LayoutParams(-1, dp(46)));
+        add(libraryBox, 0, 10);
+
+        LinearLayout moreBox = card();
+        moreBox.setPadding(dp(15), dp(14), dp(15), dp(14));
+        moreBox.addView(text("المساعدة ومعلومات التطبيق", 15, GOLD, true));
+        moreBox.addView(actionButton("تعليمات إنشاء المقطوعات بالذكاء الاصطناعي",
+            PANEL_2, v -> showAiMusicGuide()), new LinearLayout.LayoutParams(-1, dp(46)));
+        moreBox.addView(space(7));
+        moreBox.addView(actionButton("التراخيص والمصادر المفتوحة",
+            PANEL_2, v -> showThirdPartyLicenses()), new LinearLayout.LayoutParams(-1, dp(46)));
+        moreBox.addView(space(8));
+        moreBox.addView(text("سكون · استوديو المقطوعات الصوتية",
+            12, TEXT, true));
+        moreBox.addView(text("يعمل المحرك الداخلي دون إنترنت، ويمكن استخدام مكتبة SoundFont بعد استيرادها مرة واحدة.",
+            11, MUTED, false));
+        add(moreBox, 0, 12);
+    }
+
+    private void addEngineModeOption(LinearLayout parent, String title,
+                                    String description, int mode, int selectedMode) {
+        boolean selected = mode == selectedMode;
+        LinearLayout option = new LinearLayout(this);
+        option.setOrientation(LinearLayout.HORIZONTAL);
+        option.setGravity(Gravity.CENTER_VERTICAL);
+        option.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        option.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable background = round(selected
+            ? Color.rgb(43, 42, 76) : PANEL_2, 17);
+        background.setStroke(dp(1), selected ? PURPLE : Color.rgb(48, 57, 78));
+        option.setBackground(background);
+
+        TextView mark = text(selected ? "✓" : "○", 21,
+            selected ? GOLD : MUTED, true);
+        mark.setGravity(Gravity.CENTER);
+        option.addView(mark, new LinearLayout.LayoutParams(dp(34), -1));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.addView(text(title, 13, selected ? TEXT : TEXT, true));
+        labels.addView(text(description, 10, MUTED, false));
+        option.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        option.setContentDescription(title + ". " + description +
+            (selected ? ". محدد حاليًا" : ". اضغط لاختياره"));
+        option.setClickable(true);
+        option.setFocusable(true);
+        option.setMinimumHeight(dp(64));
+        option.setOnClickListener(v -> setSoundFontMode(mode));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(7);
+        parent.addView(option, params);
+    }
+
+    private void setSoundFontMode(int mode) {
+        if (mode < 0 || mode > 2) return;
+        if (mode != 0) {
+            if (!FluidSynthEngine.isLibraryAvailable()) {
+                toast("محرك FluidSynth غير جاهز: " +
+                    FluidSynthEngine.getLibraryDiagnostic());
+                return;
+            }
+            if (SoundFontBank.getActivePath(this) == null) {
+                toast("استورد مكتبة SF2 واخترها كمكتبة نشطة أولًا.");
+                return;
+            }
+        }
+
+        String description;
+        SharedPreferences.Editor edit = prefs.edit()
+            .putBoolean("soundfont_choice_made", true);
+        if (mode == 0) {
+            description = "سيعمل محرك سكون الداخلي فقط في التشغيل التالي.";
+            edit.putBoolean("soundfont_enabled", false)
+                .putBoolean("soundfont_only_mode", false);
+        } else if (mode == 1) {
+            description = "سيعمل FluidSynth مع التوافق الداخلي في التشغيل التالي.";
+            edit.putBoolean("soundfont_enabled", true)
+                .putBoolean("soundfont_only_mode", false);
+        } else {
+            description = "سيعمل SoundFont فقط دون المحرك الداخلي في التشغيل التالي.";
+            edit.putBoolean("soundfont_enabled", true)
+                .putBoolean("soundfont_only_mode", true);
+        }
+        edit.putString("last_engine_status", description).apply();
+        toast(description);
+        showTab(3);
     }
 
     private void testSoundFontEngine() {
